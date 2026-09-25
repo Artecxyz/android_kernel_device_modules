@@ -5,6 +5,7 @@
  */
 
 #include <linux/clk.h>
+#include <linux/of.h>
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>

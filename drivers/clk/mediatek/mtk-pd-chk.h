@@ -6,6 +6,7 @@
 #define __MTK_PD_CHK_H
 
 #include <linux/pm_domain.h>
+#include <linux/platform_device.h>
 #include "clkchk.h"
 #include "clk-mtk.h"
 

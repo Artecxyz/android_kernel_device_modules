@@ -10,6 +10,7 @@
  *
  */
 #include <linux/cdev.h>
+#include <linux/of.h>
 #include <linux/fs.h>
 
 #include <linux/module.h>

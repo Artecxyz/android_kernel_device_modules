@@ -5,6 +5,7 @@
  */
 
 #include <linux/clk-provider.h>
+#include <linux/platform_device.h>
 #include <linux/io.h>
 #include <linux/module.h>
 

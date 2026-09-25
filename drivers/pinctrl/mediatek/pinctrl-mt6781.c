@@ -6,6 +6,7 @@
  */
 
 #include "pinctrl-mtk-mt6781.h"
+#include <linux/platform_device.h>
 #include "pinctrl-paris.h"
 
 /* MT6781 have multiple bases to program pin configuration listed as the below:

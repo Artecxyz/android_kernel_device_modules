@@ -19,6 +19,18 @@
 
 struct mrdump_control_block *mrdump_cblock;
 
+void __weak mlog_get_buffer(char **ptr, int *size)
+{
+	*ptr = NULL;
+	*size = 0;
+}
+
+void __weak get_msdc_aee_buffer(unsigned long *buff, unsigned long *size)
+{
+	*buff = 0;
+	*size = 0;
+}
+
 static unsigned long mrdump_output_lbaooo;
 
 #if IS_ENABLED(CONFIG_SYSFS)

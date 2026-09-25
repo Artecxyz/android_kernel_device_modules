@@ -420,5 +420,22 @@ void aee_reinit_die_lock(void)
 	raw_spin_lock_init(p_die_lock);
 }
 
+#include <asm/sections.h>
+
+unsigned long aee_get_stext(void)
+{
+	return (unsigned long)_stext;
+}
+
+unsigned long aee_get_etext(void)
+{
+	return (unsigned long)_etext;
+}
+
+unsigned long aee_get_init_begin(void)
+{
+	return (unsigned long)__init_begin;
+}
+
 #endif
 

@@ -7,6 +7,7 @@
  */
 
 #include <linux/module.h>
+#include <linux/platform_device.h>
 #include "pinctrl-mtk-mt8195.h"
 #include "pinctrl-paris.h"
 

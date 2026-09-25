@@ -16,6 +16,7 @@
 #include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
 #include <linux/rpmsg.h>
+#include "../../../include/linux/rpmsg/mtk_rpmsg.h"
 #include <linux/rpmsg/mtk_rpmsg.h>
 #include <linux/iommu.h>
 #include <linux/workqueue.h>

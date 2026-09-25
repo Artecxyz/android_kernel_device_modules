@@ -4,6 +4,8 @@
  * Author: Flora Fu, MediaTek
  */
 #include <linux/clk.h>
+#include <linux/of_platform.h>
+#include <linux/of.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/kernel.h>
@@ -5316,9 +5318,8 @@ err_out_wrap:
 	return ret;
 }
 
-static int pwrap_remove(struct platform_device *pdev)
-{
-	return 0;
+static void pwrap_remove(struct platform_device *pdev) {
+	return;
 }
 
 static struct platform_driver pwrap_drv = {

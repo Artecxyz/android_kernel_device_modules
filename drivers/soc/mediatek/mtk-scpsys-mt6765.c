@@ -5,6 +5,7 @@
  */
 
 #include <linux/clk.h>
+#include <linux/of.h>
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
@@ -21,6 +22,7 @@
 #include "scpsys.h"
 #include "mtk-scpsys.h"
 
+#include "../../../include/dt-bindings/power/mt6765-power.h"
 #include <dt-bindings/power/mt6765-power.h>
 
 

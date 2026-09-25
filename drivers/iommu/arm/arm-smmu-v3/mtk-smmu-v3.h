@@ -10,11 +10,22 @@
 #include <linux/iommu.h>
 #include <linux/io-pgtable.h>
 #include <linux/of_device.h>
+#include <linux/of_platform.h>
+#include <linux/platform_device.h>
 #include <linux/interrupt.h>
 #include <soc/mediatek/smi.h>
 
 #include <dt-bindings/memory/mtk-memory-port.h>
 #include "arm-smmu-v3.h"
+
+#if !IS_ENABLED(CONFIG_MTK_SMI) && !defined(RODIN_MTK_SMI_LARB_IOMMU_FALLBACK)
+#define RODIN_MTK_SMI_LARB_IOMMU_FALLBACK
+struct mtk_smi_larb_iommu {
+	struct device *dev;
+	unsigned int   mmu;
+	unsigned char  bank[32];
+};
+#endif
 
 #if (IS_ENABLED(CONFIG_DEVICE_MODULES_ARM_SMMU_V3) && \
 	IS_ENABLED(CONFIG_MTK_IOMMU_MISC_DBG))
@@ -554,7 +565,7 @@ struct mtk_smmu_fault_param {
 struct mtk_iommu_fault_event {
 	struct mtk_smmu_fault_param mtk_fault_param[SMMU_TFM_TYPE_NUM][SMMU_TBU_CNT_MAX];
 	struct mtk_smmu_fault_param *first_fault_param;
-	struct iommu_fault_event fault_evt;
+	struct iopf_fault fault_evt;
 };
 
 struct mtk_smmu_ops {

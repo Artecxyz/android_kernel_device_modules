@@ -14,8 +14,6 @@ void timer_list_debug_init(void);
 void timer_list_debug_exit(void);
 
 #if !IS_ENABLED(CONFIG_ARM64)
-extern int nr_ipi_get(void);
-extern struct irq_desc **ipi_desc_get(void);
 #define __pa_nodebug(x)		__virt_to_phys_nodebug((unsigned long)(x))
 #else
 struct slp_history {

@@ -12,6 +12,7 @@
 #include <linux/spinlock.h>
 #include <linux/sched/clock.h>
 #include <linux/rpmsg.h>
+#include "../../../include/linux/rpmsg/mtk_rpmsg.h"
 #include <linux/rpmsg/mtk_rpmsg.h>
 #include <linux/soc/mediatek/mtk-mbox.h>
 #include <linux/soc/mediatek/mtk_tinysys_ipi.h>
