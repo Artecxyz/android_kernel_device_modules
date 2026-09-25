@@ -19,10 +19,12 @@
 #include <linux/of_device.h>
 #include <linux/of_irq.h>
 #include <linux/platform_device.h>
+#include <linux/of_platform.h>
 #include <linux/printk.h>
 #include <linux/workqueue.h>
 #include <linux/sched/clock.h>
 #include <linux/soc/mediatek/mtk_sip_svc.h>
+#include "rodin_sip_sda.h"
 #include <mt-plat/aee.h>
 #include "sda.h"
 #include "dbg_error_flag.h"
