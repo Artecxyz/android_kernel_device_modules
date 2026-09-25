@@ -18,15 +18,6 @@
 #include <dt-bindings/memory/mtk-memory-port.h>
 #include "arm-smmu-v3.h"
 
-#if !IS_ENABLED(CONFIG_MTK_SMI) && !defined(RODIN_MTK_SMI_LARB_IOMMU_FALLBACK)
-#define RODIN_MTK_SMI_LARB_IOMMU_FALLBACK
-struct mtk_smi_larb_iommu {
-	struct device *dev;
-	unsigned int   mmu;
-	unsigned char  bank[32];
-};
-#endif
-
 #if (IS_ENABLED(CONFIG_DEVICE_MODULES_ARM_SMMU_V3) && \
 	IS_ENABLED(CONFIG_MTK_IOMMU_MISC_DBG))
 #define MTK_SMMU_DEBUG		(1)

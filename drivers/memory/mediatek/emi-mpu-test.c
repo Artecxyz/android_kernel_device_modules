@@ -17,6 +17,7 @@
 #include <linux/printk.h>
 #include <linux/slab.h>
 #include <linux/soc/mediatek/mtk_sip_svc.h>
+#include "rodin_sip_emimpu.h"
 #include <soc/mediatek/emi.h>
 
 struct emi_mpu_test {

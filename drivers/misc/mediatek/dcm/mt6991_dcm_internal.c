@@ -8,6 +8,7 @@
 #include <linux/export.h>
 #include <linux/module.h>
 #include <linux/soc/mediatek/mtk_sip_svc.h>
+#include "rodin_sip_dcm.h"
 #include <linux/kernel.h>
 #include <linux/of.h>
 #include <linux/of_address.h>

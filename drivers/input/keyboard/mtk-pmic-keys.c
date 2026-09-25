@@ -15,6 +15,12 @@
 #include <linux/pm_wakeup.h>
 #include <linux/regmap.h>
 #include <linux/device.h>
+#include "../../../include/linux/mfd/mt6359p/registers.h"
+#include "../../../include/linux/mfd/mt6397/registers.h"
+#include "../../../include/linux/mfd/mt6358/core.h"
+#include "../../../include/linux/mfd/mt6397/core.h"
+#include "../../../include/linux/mfd/mt6357/registers.h"
+#include "../../../include/linux/mfd/mt6357/core.h"
 #include <linux/mfd/mt6323/registers.h>
 #include <linux/mfd/mt6359p/registers.h>
 #include <linux/mfd/mt6363/registers.h>

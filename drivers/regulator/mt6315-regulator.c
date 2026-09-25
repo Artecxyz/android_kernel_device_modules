@@ -11,6 +11,7 @@
 #include <linux/regmap.h>
 #include <linux/regulator/driver.h>
 #include <linux/regulator/machine.h>
+#include "../../include/linux/regulator/mt6315-regulator.h"
 #include <linux/regulator/mt6315-regulator.h>
 #include <linux/regulator/of_regulator.h>
 

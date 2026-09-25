@@ -17,6 +17,7 @@
 #include <mt-plat/aee.h>
 #include <soc/mediatek/emi.h>
 #include <linux/soc/mediatek/mtk_sip_svc.h>
+#include "rodin_sip_emimpu.h"
 
 #if IS_ENABLED(CONFIG_MTK_AEE_FEATURE)
 #define ECC_LOG(fmt, ...) \
@@ -399,8 +400,8 @@ static int slc_parity_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int slc_parity_remove(struct platform_device *pdev)
-{
+static void slc_parity_remove(struct platform_device *pdev) {
+
 	struct slc_parity *slc = platform_get_drvdata(pdev);
 
 	dev_info(&pdev->dev, "driver removed\n");
@@ -411,7 +412,6 @@ static int slc_parity_remove(struct platform_device *pdev)
 
 	global_slc_parity = NULL;
 
-	return 0;
 }
 
 static struct platform_driver slc_parity_driver = {
