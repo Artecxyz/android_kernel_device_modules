@@ -36,6 +36,7 @@
 #include <linux/mmc/slot-gpio.h>
 
 #include "cqhci.h"
+extern bool mmc_can_gpio_cd(struct mmc_host *host);
 
 #define MAX_BD_NUM          1024
 #define MSDC_NR_CLOCKS      3
