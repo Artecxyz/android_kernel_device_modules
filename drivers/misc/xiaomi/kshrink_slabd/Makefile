@@ -3,4 +3,4 @@
 # Makefile for asyn shrink slab
 #
 
-obj-m             += kshrink_slabd.o
+obj-$(CONFIG_KSHRINK_SLABD) += kshrink_slabd.o
