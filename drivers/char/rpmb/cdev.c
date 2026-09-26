@@ -11,7 +11,7 @@
 #include <linux/slab.h>
 #include <linux/capability.h>
 
-#include <linux/rpmb.h>
+#include "../../../include/linux/rpmb.h"
 
 #include "rpmb-cdev.h"
 
