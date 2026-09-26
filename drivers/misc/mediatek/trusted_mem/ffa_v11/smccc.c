@@ -6,6 +6,7 @@
 
 #include <linux/printk.h>
 #include <linux/kvm.h>
+#include <asm/virt.h>
 
 #include "common.h"
 
