@@ -3,12 +3,17 @@
 // Copyright (c) 2020 MediaTek Inc.
 
 #include <linux/interrupt.h>
+
+enum {
+	MT6359P_CHIP_ID = 0x59,
+	MT6359P_SWCID = 0xa,
+};
 #include <linux/mfd/mt6357/core.h>
 #include <linux/mfd/mt6357/registers.h>
 #include <linux/mfd/mt6358/core.h>
 #include <linux/mfd/mt6358/registers.h>
-#include <linux/mfd/mt6359p/core.h>
-#include <linux/mfd/mt6359p/registers.h>
+#include "../../include/linux/mfd/mt6359p/core.h"
+#include "../../include/linux/mfd/mt6359p/registers.h"
 #include <linux/mfd/mt6366/core.h>
 #include <linux/mfd/mt6397/core.h>
 #include <linux/module.h>
