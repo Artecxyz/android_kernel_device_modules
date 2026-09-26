@@ -17,6 +17,8 @@
 #include <linux/workqueue.h>
 #include <mt-plat/aee.h>
 #include <linux/soc/mediatek/mtk_sip_svc.h>
+#include <linux/of.h>
+#include <linux/of_platform.h>
 #include "mmsram.h"
 
 #define MMSYSRAM_INTEN0		(0x000)

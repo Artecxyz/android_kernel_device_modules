@@ -171,7 +171,6 @@ struct mtk_cp_sysfs_field_info {
 		struct mtk_cp_sysfs_field_info *attr, int *val);
 };
 
-//寄存器默认值
 #if 0
 static struct reg_default bq25985_reg_defs[] = {
 	{BQ25985_BATOVP, 0x08},//
@@ -314,10 +313,10 @@ static int bq25985_get_input_curr_lim(struct bq25985_device *bq)//----------
 		return ret;
 	ret = regmap_read(bq->regmap, BQ25985_CHRGR_CTRL_5, &flag);//
 	if (ret)
-		return ret;//寄存器读取错误	
-	if((READBIT(flag,6))&&((READBIT(flag,7))==0))//BYPASS 模式判断
+		return ret;
+	if((READBIT(flag,6))&&((READBIT(flag,7))==0))
 		return (busocp_reg_code * BQ25985_BUSOCP_BYP_STEP_uA) + BQ25985_BUSOCP_BYP_OFFSET_uA;
-	if(!(READBIT(flag,6)))//SC41/SC21 模式判断
+	if(!(READBIT(flag,6)))
 		{
 			if(READBIT(flag,7))
 				return (busocp_reg_code * BQ25985_BUSOCP_SC21_STEP_uA) + BQ25985_BUSOCP_SC21_OFFSET_uA;
@@ -546,7 +545,7 @@ static int bq25985_set_const_charge_volt(struct bq25985_device *bq, int batovp)/
 	ret = regmap_write(bq->regmap, BQ25985_BATOVP, batovp_reg_code);
 	if (ret)
 		return ret;
-	batovp_reg_code=((batovp-4200*1000)/(25*1000));//此处BATOVP_ALM与BATOVP精度单位不同
+	batovp_reg_code=((batovp-4200*1000)/(25*1000));
 	return regmap_write(bq->regmap, BQ25985_BATOVP_ALM, batovp_reg_code);
 }
 
@@ -819,7 +818,7 @@ static int bq25985_get_adc_vbat(struct bq25985_device *bq)//--------------
 }
 
 
-static int bq25985_get_state(struct bq25985_device *bq,	///缺少反向充电和电流极性判断
+static int bq25985_get_state(struct bq25985_device *bq,
 				struct bq25985_state *state)
 {
 	unsigned int chg_ctrl_5;
@@ -1162,7 +1161,7 @@ static int bq25985_get_charger_property(struct power_supply *psy,	//?????
 
 		val->intval = ret;
 		break;
-	case POWER_SUPPLY_PROP_CHARGE_TYPE_TO_REVERSE_CHARGE: //反向充电占位
+	case POWER_SUPPLY_PROP_CHARGE_TYPE_TO_REVERSE_CHARGE:
 		ret=0;
 		val->intval=ret;
 		break;
@@ -1236,7 +1235,7 @@ static enum power_supply_property bq25985_power_supply_props[] = {//
 	POWER_SUPPLY_PROP_CHARGE_TYPE_TO_BYPASS,
 	POWER_SUPPLY_PROP_CHARGE_TYPE_TO_SC41,
 	POWER_SUPPLY_PROP_CHARGE_TYPE_TO_SC21,
-	POWER_SUPPLY_PROP_CHARGE_TYPE_TO_REVERSE_CHARGE,//反向充电占位
+	POWER_SUPPLY_PROP_CHARGE_TYPE_TO_REVERSE_CHARGE,
 #endif
 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
@@ -1270,7 +1269,6 @@ static int bq25985_property_is_writeable(struct power_supply *psy,//
 #endif
 	case POWER_SUPPLY_PROP_STATUS:
 	case POWER_SUPPLY_PROP_INPUT_VOLTAGE_LIMIT:
-	// case POWER_SUPPLY_PROP_CHARGE_TYPE_TO_REVERSE_CHARGE://反向充电占位
 		return true;
 	default:
 		return false;
@@ -1340,7 +1338,6 @@ static bool bq25985_is_volatile_reg(struct device *dev, unsigned int reg)//???
 	case BQ25985_VBUS_ERRLO_ERRHI:
 	case BQ25985_HVDCP1:
 	case BQ25985_HVDCP2:
-	//chicken未添加
 		return true;
 	default:
 		return false;
@@ -2192,7 +2189,7 @@ static void cp_sysfs_init_attrs(void)
 	cp_sysfs_attrs[limit] = NULL; /* Has additional entry for this */
 }
 
-int cp_sysfs_create_group(struct power_supply *psy)
+static int cp_sysfs_create_group(struct power_supply *psy)
 {
 	cp_sysfs_init_attrs();
 

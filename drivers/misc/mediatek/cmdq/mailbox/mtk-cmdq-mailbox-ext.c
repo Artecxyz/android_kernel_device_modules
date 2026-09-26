@@ -30,6 +30,8 @@
 #include <linux/arm-smccc.h>
 #if IS_ENABLED(CONFIG_VHOST_CMDQ)
 #include <linux/libnvdimm.h>
+#include <linux/of.h>
+#include <linux/of_platform.h>
 #endif
 
 #include <iommu_debug.h>
@@ -2498,7 +2500,7 @@ unlock_free_done:
 }
 static void cmdq_thread_handle_timeout(struct timer_list *t)
 {
-	struct cmdq_thread *thread = from_timer(thread, t, timeout);
+	struct cmdq_thread *thread = timer_container_of(thread, t, timeout);
 	struct cmdq *cmdq = container_of(thread->chan->mbox, struct cmdq, mbox);
 	unsigned long flags;
 	bool empty;
