@@ -17,7 +17,11 @@ ccflags-y += -Werror
 # Trusted Memory Subsystem Driver
 #==========================================================================
 # Ensure module is built only when option is enabled
+ifneq ($(filter y m,$(CONFIG_DEVICE_MODULES_TMEM_FFA)),)
+obj-n = trusted_mem.o
+else
 obj-$(CONFIG_MTK_TRUSTED_MEMORY_SUBSYSTEM) = trusted_mem.o
+endif
 trusted_mem-y += dev_mgr.o
 trusted_mem-y += entry.o
 trusted_mem-y += region_mgr.o

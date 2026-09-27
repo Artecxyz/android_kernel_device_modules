@@ -273,20 +273,8 @@ static unsigned int is_skb_gro(struct sk_buff *skb)
 
 static inline unsigned int napi_gro_list_flush(struct ccmni_instance *ccmni)
 {
-	struct napi_struct *napi;
-	unsigned int rx_count;
-
-	napi = ccmni->napi;
-	rx_count = napi->rx_count;
-
-	napi_gro_flush(napi, false);
-	if (napi->rx_count) {
-		netif_receive_skb_list(&napi->rx_list);
-		INIT_LIST_HEAD(&napi->rx_list);
-		napi->rx_count = 0;
-	}
-
-	return rx_count;
+	napi_schedule(ccmni->napi);
+	return 0;
 }
 
 #endif
@@ -1059,6 +1047,7 @@ static const struct net_device_ops ccmni_netdev_ops = {
 static int ccmni_napi_poll(struct napi_struct *napi, int budget)
 {
 #ifdef ENABLE_WQ_GRO
+	napi_complete_done(napi, 0);
 	return 0;
 #else
 	struct ccmni_instance *ccmni =

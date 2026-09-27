@@ -31,6 +31,7 @@
 #include <linux/kallsyms.h>
 #include <linux/kmemleak.h>
 #include <asm/cacheflush.h>
+#include <asm/virt.h>
 #include "ssmr_internal.h"
 
 #define SSMR_FEATURES_DT_UNAME "memory-ssmr-features"
