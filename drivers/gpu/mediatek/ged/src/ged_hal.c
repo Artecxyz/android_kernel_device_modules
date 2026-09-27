@@ -15,6 +15,7 @@
 #include <linux/seq_file.h>
 #include <linux/fb.h>
 #include <mt-plat/mtk_gpu_utility.h>
+#include "mtk_disp_notify.h"
 #if defined(CONFIG_MTK_GPUFREQ_V2)
 #include <ged_gpufreq_v2.h>
 #include <gpufreq_v2.h>
@@ -836,6 +837,32 @@ static ssize_t pre_fence_chk_store(struct kobject *kobj,
 static KOBJ_ATTR_RW(pre_fence_chk);
 
 //-----------------------------------------------------------------------------
+
+static struct notifier_block ged_disp_notifier;
+
+static int ged_disp_notifier_callback(struct notifier_block *self,
+	unsigned long event, void *data)
+{
+	int *blank = (int *)data;
+
+	if (event != MTK_DISP_EVENT_BLANK)
+		return 0;
+
+	switch (*blank) {
+	case MTK_DISP_BLANK_UNBLANK:
+		g_ui32EventStatus |= GED_EVENT_LCD;
+		ged_dvfs_probe_signal(GED_GAS_SIGNAL_EVENT);
+		break;
+	case MTK_DISP_BLANK_POWERDOWN:
+		g_ui32EventStatus &= ~GED_EVENT_LCD;
+		ged_dvfs_probe_signal(GED_GAS_SIGNAL_EVENT);
+		break;
+	default:
+		break;
+	}
+
+	return 0;
+}
 
 struct ged_event_change_entry_t {
 	ged_event_change_fp callback;
@@ -2252,7 +2279,13 @@ GED_ERROR ged_hal_init(void)
 		goto ERROR;
 	}
 
+#if IS_ENABLED(CONFIG_DEVICE_MODULES_DRM_MEDIATEK)
+	ged_disp_notifier.notifier_call = ged_disp_notifier_callback;
+	if (mtk_disp_notifier_register("ged", &ged_disp_notifier))
+		GED_LOGE("Register disp_notifier fail!\n");
+#else
 	g_ui32EventStatus |= GED_EVENT_LCD;
+#endif
 
 	err = ged_sysfs_create_file(hal_kobj, &kobj_attr_eb_dvfs_policy);
 	if (unlikely(err != GED_OK))
