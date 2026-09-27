@@ -29,6 +29,7 @@
 
 #if ENC_EMI_BW
 //#include <linux/interconnect-provider.h>
+#include <linux/vmalloc.h>
 #include "mtk-interconnect.h"
 #include "vcodec_bw.h"
 #include "mtk-smi-dbg.h"

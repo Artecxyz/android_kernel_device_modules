@@ -26,7 +26,7 @@ DEFINE_EVENT(dmabuf_trace_template, name,	\
 	TP_ARGS(vaf))
 
 #ifdef CONFIG_ARM64
-DEFINE_DMABUF_EVENT(tracing_mark_write);
+DEFINE_DMABUF_EVENT(tracing_mark_write_dmabuf);
 #elif CONFIG_ARM
 DEFINE_DMABUF_EVENT(tracing_mark_write_dma32);
 #endif

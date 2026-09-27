@@ -41,8 +41,7 @@ static unsigned int g_adjust_dcs_ratio_th; //freq max/min threshold (ex:20(2 tim
 static unsigned int g_adjust_dcs_fr_cnt;   // store frame cnt
 static unsigned int g_adjust_dcs_non_dcs_th; // none dcs threshold (ex: 20(20%))
 
-
-struct gpufreq_core_mask_info *g_core_mask_table;
+static struct gpufreq_core_mask_info *g_core_mask_table;
 struct gpufreq_core_mask_info *g_avail_mask_table;
 
 /* Function Pointer hooked by DDK to scale cores */

@@ -157,8 +157,8 @@ static int backlight_cooling_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int backlight_cooling_remove(struct platform_device *pdev)
-{
+static void backlight_cooling_remove(struct platform_device *pdev) {
+
 	struct backlight_cooling_device *bl_cdev;
 
 	bl_cdev = (struct backlight_cooling_device *)platform_get_drvdata(pdev);
@@ -166,7 +166,6 @@ static int backlight_cooling_remove(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, NULL);
 
-	return 0;
 }
 
 static struct platform_driver backlight_cooling_driver = {
