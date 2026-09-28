@@ -5,8 +5,8 @@ obj-$(CONFIG_MTK_SSC_DBG_V1) += v1/
 endif
 endif
 
-ifeq ($(CONFIG_MTK_SSC_DBG_V2), m)
+ifneq ($(CONFIG_MTK_SSC_DBG_V2),)
 ifneq ($(wildcard $(srctree)/$(src)/v2),)
-obj-$(CONFIG_MTK_SSC_DBG_V1) += v2/
+obj-$(CONFIG_MTK_SSC_DBG_V2) += v2/
 endif
 endif

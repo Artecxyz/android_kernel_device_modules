@@ -13,7 +13,7 @@ ifeq ($(CONFIG_MTK_TINYSYS_SSPM_V3),y)
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/sspm/v3
 endif
 
-ifeq ($(CONFIG_MTK_QOS_FRAMEWORK),m)
+ifneq ($(CONFIG_MTK_QOS_FRAMEWORK),)
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/qos
 endif
 
@@ -22,7 +22,6 @@ ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/thermal/mediatek/
 endif
 
 MTK_SWPM_DBG_VERSION = v1
-
 
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/swpm/inc/
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/swpm/mtk_swpm_fs/
@@ -46,7 +45,6 @@ BUILD_SWPM_CPU_DBG_MODUDLE_NAME=mtk-swpm-cpu-dbg-v6899
 obj-$(CONFIG_MTK_SWPM_MODULE) += ${BUILD_SWPM_CPU_DBG_MODUDLE_NAME}.o
 ${BUILD_SWPM_CPU_DBG_MODUDLE_NAME}-objs += subsys/swpm_cpu_v6899.o
 ${BUILD_SWPM_CPU_DBG_MODUDLE_NAME}-objs += subsys/swpm_cpu_v6899_dbg_init.o
-
 
 ifneq ($(wildcard $(DEVICE_MODULES_PATH)/sound/soc/mediatek/mt6899/*),)
 subdir-ccflags-y += -DAUDIO_KERNEL_EXIST
