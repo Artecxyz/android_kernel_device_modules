@@ -8,6 +8,7 @@
 /*******************************************************************************/
 #include <linux/cdev.h>
 #include <linux/device.h>
+#include <linux/vmalloc.h>
 #include <linux/delay.h>
 #include <linux/io.h>
 #include <linux/mm.h>
