@@ -8,7 +8,7 @@
 
 #include <linux/kernel.h>
 
-unsigned int cm_dbg_info;
+extern unsigned int cm_dbg_info;
 #define CM_DBG_PRINT(fmt, ...) \
 	do { \
 		if (cm_dbg_info) \

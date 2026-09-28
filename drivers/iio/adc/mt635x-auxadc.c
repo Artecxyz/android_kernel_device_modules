@@ -9,9 +9,12 @@
 #include <linux/iio/iio.h>
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
-#include <linux/mfd/mt6357/registers.h>
-#include <linux/mfd/mt6358/registers.h>
-#include <linux/mfd/mt6359p/registers.h>
+#include "../../../include/linux/mfd/mt6357/registers.h"
+#include "../../../include/linux/mfd/mt6358/registers.h"
+#include "../../../include/linux/mfd/mt6359p/registers.h"
+#ifndef MT6359P_CHIP_ID
+#define MT6359P_CHIP_ID		MT6359_CHIP_ID
+#endif
 #include <linux/mfd/mt6397/core.h>
 #include <linux/module.h>
 #include <linux/nvmem-consumer.h>
