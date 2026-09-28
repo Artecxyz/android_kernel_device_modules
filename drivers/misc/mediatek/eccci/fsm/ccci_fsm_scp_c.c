@@ -41,7 +41,7 @@ static void ccci_scp_md_state_sync(enum MD_STATE old_state,
  * 0 to disable; 1 for print to ram; 2 for print to uart
  * other value to desiable all log
  */
-#ifdef CCCI_KMODULE_ENABLE
+#if defined(CCCI_KMODULE_ENABLE) && defined(MODULE)
 #ifndef CCCI_LOG_LEVEL /* for platform override */
 #define CCCI_LOG_LEVEL CCCI_LOG_CRITICAL_UART
 #endif

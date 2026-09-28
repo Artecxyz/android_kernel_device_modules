@@ -33,7 +33,6 @@ ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/pbm/
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/slbc/
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/eccci/fsm/
 
-ifeq ($(CCCI_OBJ), m)
 ccflags-y += -DCCCI_KMODULE_ENABLE
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/eccci/udc/udc_lib_inc
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/eccci/
@@ -103,29 +102,5 @@ obj-$(CCCI_OBJ)	+= fsm/
 # ccci_ccif.ko, ccci_dpmaif.ko, ccci_cldma.ko
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/eccci/hif
 obj-$(CCCI_OBJ)	+= hif/
-
-
-
-
-else
-
-obj-$(CCCI_OBJ) += ccci_all.o
-# common services
-ccci_all-$(CCCI_OBJ) := ccci_core.o ccci_bm.o ccci_modem.o port/port_kernel_interface.o
-
-ifneq ($(CONFIG_DEVICE_MODULES_MEDIATEK_MT6577_AUXADC), n)
-ccci_all-$(CCCI_OBJ) += ccci_auxadc.o
-endif
-
-# sub modules
-obj-$(CCCI_OBJ) += fsm/
-obj-$(CCCI_OBJ) += hif/
-obj-$(CCCI_OBJ) += port/
-obj-$(CCCI_OBJ) += udc/
-
-# platform code
-#obj-$(CCCI_OBJ) += platform
-
-endif
 
 endif

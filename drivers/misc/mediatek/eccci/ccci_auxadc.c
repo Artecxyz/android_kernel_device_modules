@@ -22,7 +22,7 @@ static int adc_num;
 static int adc_val;
 static int adc_mV;
 
-#ifdef CCCI_KMODULE_ENABLE
+#if defined(CCCI_KMODULE_ENABLE) && defined(MODULE)
 /*
  * for debug log:
  * 0 to disable; 1 for print to ram; 2 for print to uart
