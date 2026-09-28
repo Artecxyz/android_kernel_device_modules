@@ -6,8 +6,8 @@
 #ifndef __SWPM_PERF_ARM_PMU_H__
 #define __SWPM_PERF_ARM_PMU_H__
 
-unsigned int legacy_core_pmu_num = 3;
-unsigned int legacy_dsu_pmu_num = 1;
+extern unsigned int legacy_core_pmu_num;
+extern unsigned int legacy_dsu_pmu_num;
 
 enum swpm_perf_evt_id {
 	L3DC_EVT,

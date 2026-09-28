@@ -36,3 +36,5 @@ subdir-ccflags-y += \
 	-I$(MTK_CUSTOM_PATH)/power_throttling
 subdir-ccflags-y += \
     -I$(MTK_CUSTOM_PATH)/pbm
+
+ccflags-y += -D__XIAOMI_CAMERA__

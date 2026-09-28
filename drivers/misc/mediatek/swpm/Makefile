@@ -8,7 +8,7 @@ ifeq ($(CONFIG_MTK_TINYSYS_SSPM_V3),y)
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/sspm/v3
 endif
 
-ifeq ($(CONFIG_MTK_QOS_FRAMEWORK),m)
+ifneq ($(CONFIG_MTK_QOS_FRAMEWORK),)
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/qos
 endif
 

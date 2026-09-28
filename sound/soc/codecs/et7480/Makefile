@@ -1,7 +1,7 @@
 #
 # Makefile for the kernel et7480 type-c switch device drivers.
 #
-obj-m += et7480.o
+obj-$(CONFIG_USB_SWITCH_ET7480) += et7480.o
 
 MTK_CUSTOM_PATH := $(DEVICE_MODULES_PATH)/drivers/misc/mediatek
 subdir-ccflags-y += \
