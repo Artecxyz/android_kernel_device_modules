@@ -111,4 +111,7 @@ int __init mkp_setup_essential_hvc_call(unsigned long phys_offset, unsigned long
 
 int __init mkp_start_granting_hvc_call(void);
 
+void mkp_hvc_lock(unsigned long *flags);
+void mkp_hvc_unlock(unsigned long flags);
+
 #endif /* _MKP_HVC_H */

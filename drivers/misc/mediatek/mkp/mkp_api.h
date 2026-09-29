@@ -54,10 +54,10 @@ static __always_inline int do_secure_ops(uint32_t policy, uint32_t handle,
 	if (!grant_ticket)
 		goto exit;
 
-	local_irq_save(flags);
+	mkp_hvc_lock(&flags);
 	*grant_ticket = subscribe;
 	ret = set_memory_hvc(policy, handle);
-	local_irq_restore(flags);
+	mkp_hvc_unlock(flags);
 
 exit:
 	return ret;

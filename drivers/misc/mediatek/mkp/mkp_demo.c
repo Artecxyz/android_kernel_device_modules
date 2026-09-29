@@ -870,9 +870,8 @@ static int __init protect_mkp_self(void)
 		module_enable_ro(THIS_MODULE, false, MKP_POLICY_MKP);
 		module_enable_nx(THIS_MODULE, MKP_POLICY_MKP);
 		module_enable_x(THIS_MODULE, MKP_POLICY_MKP);
+		mkp_start_granting_hvc_call();
 	}
-
-	mkp_start_granting_hvc_call();
 	return 0;
 }
 
