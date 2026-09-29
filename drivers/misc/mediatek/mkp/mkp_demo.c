@@ -112,7 +112,8 @@ static void set_memory_rw(unsigned long addr, int nr_pages)
 	int ret;
 	bool valid_addr = false;
 
-	if ((unsigned long)THIS_MODULE->mem[MOD_INIT_TEXT].base == addr)
+	if (THIS_MODULE &&
+	    (unsigned long)THIS_MODULE->mem[MOD_INIT_TEXT].base == addr)
 		return;
 	valid_addr = !!(is_vmalloc_or_module_addr((void *)addr));
 	if (valid_addr) {
@@ -133,7 +134,8 @@ static void set_memory_nx(unsigned long addr, int nr_pages)
 	uint32_t policy;
 	unsigned long flags;
 
-	if ((unsigned long)THIS_MODULE->mem[MOD_INIT_TEXT].base == addr)
+	if (THIS_MODULE &&
+	    (unsigned long)THIS_MODULE->mem[MOD_INIT_TEXT].base == addr)
 		return;
 
 	valid_addr = !!(is_vmalloc_or_module_addr((void *)addr));
@@ -864,9 +866,11 @@ static void probe_android_vh_check_bpf_syscall(void *ignore,
 
 static int __init protect_mkp_self(void)
 {
-	module_enable_ro(THIS_MODULE, false, MKP_POLICY_MKP);
-	module_enable_nx(THIS_MODULE, MKP_POLICY_MKP);
-	module_enable_x(THIS_MODULE, MKP_POLICY_MKP);
+	if (THIS_MODULE) {
+		module_enable_ro(THIS_MODULE, false, MKP_POLICY_MKP);
+		module_enable_nx(THIS_MODULE, MKP_POLICY_MKP);
+		module_enable_x(THIS_MODULE, MKP_POLICY_MKP);
+	}
 
 	mkp_start_granting_hvc_call();
 	return 0;

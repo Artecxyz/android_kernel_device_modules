@@ -42,8 +42,12 @@ bool drv_skip(char *module_name)
 static void module_set_memory(const struct module *mod, enum mod_mem_type type,
 			      enum helper_ops ops, uint32_t policy)
 {
-	const struct module_memory *mod_mem = &mod->mem[type];
+	const struct module_memory *mod_mem;
 
+	if (!mod)
+		return;
+
+	mod_mem = &mod->mem[type];
 	if (mod_mem->size)
 		mkp_set_mapping_xxx_helper((unsigned long)mod_mem->base, mod_mem->size >> PAGE_SHIFT, policy, ops);
 }
