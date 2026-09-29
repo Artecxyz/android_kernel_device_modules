@@ -561,9 +561,20 @@ static void pdchk_swcg_init_common(struct pd_check_swcg *swcg)
 
 void pdchk_common_init(const struct pdchk_ops *ops)
 {
+	pdchk_ops = ops;
+
+	atomic_set(&check_enabled, 0);
+
+	set_genpd_notify();
+}
+EXPORT_SYMBOL(pdchk_common_init);
+
+static int __init pdchk_swcg_late_init(void)
+{
 	int i;
 
-	pdchk_ops = ops;
+	if (!pdchk_ops)
+		return 0;
 
 	for (i = 0; i < MAX_PD_NUM; i++) {
 		struct pd_check_swcg *swcg = get_subsys_cg(i);
@@ -574,11 +585,9 @@ void pdchk_common_init(const struct pdchk_ops *ops)
 		pdchk_swcg_init_common(swcg);
 	}
 
-	atomic_set(&check_enabled, 0);
-
-	set_genpd_notify();
+	return 0;
 }
-EXPORT_SYMBOL(pdchk_common_init);
+late_initcall(pdchk_swcg_late_init);
 
 struct generic_pm_domain **pdchk_get_all_genpd(void)
 {
