@@ -26,7 +26,7 @@ static DEFINE_SPINLOCK(check_lock);
 static int perf_common_init;
 static atomic_t perf_in_progress;
 
-void __iomem *csram_base;
+void __iomem *perf_csram_base;
 void __iomem *u_tcm_base;
 void __iomem *stall_tcm_base;
 
@@ -370,8 +370,7 @@ static int __init init_perf_common(void)
 	perf_common_init = 1;
 	atomic_set(&perf_in_progress, 0);
 
-	hrtimer_init(&perf_hrtimer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	perf_hrtimer.function = perf_timer_handler;
+	hrtimer_setup(&perf_hrtimer, perf_timer_handler, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	kt_period = ktime_set(0, perf_timer_delay); // 0 second, 4000000 nanoseconds
 
 	perf_tracker_info_exist = is_perf_tracker_info_exist();
@@ -386,7 +385,7 @@ static int __init init_perf_common(void)
 		cdfv_tcm_base_start = get_perf_tracker_info_from_dts("cdfv-tcm-base");
 		if (cdfv_tcm_base_start == 0)
 			goto get_base_failed;
-		csram_base = ioremap(cdfv_tcm_base_start
+		perf_csram_base = ioremap(cdfv_tcm_base_start
 					, get_perf_tracker_info_from_dts("cdfv-tcm-base-len"));
 		u_tcm_base_start = get_perf_tracker_info_from_dts("u-tcm-base");
 		if (u_tcm_base_start != 0) {
@@ -400,7 +399,7 @@ static int __init init_perf_common(void)
 		}
 		is_percore_need_to_check = get_perf_tracker_info_from_dts("is-percore-need-to-check");
 		if (is_percore_need_to_check) {
-			if ((__raw_readl(csram_base + CHECK_PER_CORE)) == IS_PER_CORE) {
+			if ((__raw_readl(perf_csram_base + CHECK_PER_CORE)) == IS_PER_CORE) {
 				U_FREQ_3_CLUSTER = 0x13c4;
 				is_percore = 1;
 			}
@@ -429,8 +428,8 @@ static int __init init_perf_common(void)
 			goto get_base_failed;
 		}
 
-		csram_base = ioremap(csram_res->start, resource_size(csram_res));
-		if (IS_ERR_OR_NULL((void *)csram_base)) {
+		perf_csram_base = ioremap(csram_res->start, resource_size(csram_res));
+		if (IS_ERR_OR_NULL((void *)perf_csram_base)) {
 			ret = -ENOMEM;
 			pr_info("%s: find csram base failed\n", TAG);
 			goto get_base_failed;

@@ -106,7 +106,7 @@ LIST_HEAD(hmp_domains);
 
 DEFINE_PER_CPU(struct hmp_domain *, hmp_cpu_domain);
 #if IS_ENABLED(CONFIG_ARM64)
-DEFINE_PER_CPU(unsigned long, cpu_scale) = SCHED_CAPACITY_SCALE;
+DEFINE_PER_CPU(unsigned long, tt_cpu_scale) = SCHED_CAPACITY_SCALE;
 #endif
 
 static uint32_t latency_turbo = SUB_FEAT_LOCK | SUB_FEAT_BINDER |
@@ -125,7 +125,7 @@ static unsigned int task_turbo_feats;
 static struct task_struct *inherited_rwsem_owners[INHERITED_RWSEM_COUNT] = {NULL};
 
 static bool is_turbo_task(struct task_struct *p);
-static void set_load_weight(struct task_struct *p, bool update_load);
+int tt_idle_cpu(int cpu);
 static void rwsem_stop_turbo_inherit(struct rw_semaphore *sem);
 static void rwsem_list_add(struct task_struct *task, struct list_head *entry,
 				struct list_head *head);
@@ -136,9 +136,9 @@ void (*binder_start_vip_inherit_hook)(int to_pid, int inherited_vip_prio) = NULL
 EXPORT_SYMBOL(binder_start_vip_inherit_hook);
 void (*binder_stop_vip_inherit_hook)(int pid, int inherited_vip_prio) = NULL;
 EXPORT_SYMBOL(binder_stop_vip_inherit_hook);
-static inline struct task_struct *rwsem_owner(struct rw_semaphore *sem);
+static inline struct task_struct *tt_rwsem_owner(struct rw_semaphore *sem);
 static inline bool rwsem_test_oflags(struct rw_semaphore *sem, long flags);
-static inline bool is_rwsem_reader_owned(struct rw_semaphore *sem);
+static inline bool tt_is_rwsem_reader_owned(struct rw_semaphore *sem);
 static void rwsem_start_turbo_inherit(struct rw_semaphore *sem);
 static bool sub_feat_enable(int type);
 static bool start_turbo_inherit(struct task_struct *task, int type, int cnt);
@@ -1219,7 +1219,7 @@ static void probe_android_rvh_select_task_rq_fair(void *ignore, struct task_stru
 	*target_cpu = select_turbo_cpu(p);
 }
 
-static inline struct task_struct *rwsem_owner(struct rw_semaphore *sem)
+static inline struct task_struct *tt_rwsem_owner(struct rw_semaphore *sem)
 {
 	return (struct task_struct *)
 		(atomic_long_read(&sem->owner) & ~RWSEM_OWNER_FLAGS_MASK);
@@ -1230,7 +1230,7 @@ static inline bool rwsem_test_oflags(struct rw_semaphore *sem, long flags)
 	return atomic_long_read(&sem->owner) & flags;
 }
 
-static inline bool is_rwsem_reader_owned(struct rw_semaphore *sem)
+static inline bool tt_is_rwsem_reader_owned(struct rw_semaphore *sem)
 {
 #if IS_ENABLED(CONFIG_DEBUG_RWSEMS)
 	/*
@@ -1371,7 +1371,7 @@ cpu_util(int cpu, struct task_struct *p, int dst_cpu, int boost)
 		util = max(util, util_est);
 	}
 
-	return min(util, capacity_orig_of(cpu));
+	return min(util, arch_scale_cpu_capacity(cpu));
 }
 
 static inline unsigned long task_util(struct task_struct *p)
@@ -1409,7 +1409,7 @@ int find_best_turbo_cpu(struct task_struct *p)
 			 * favor tasks that prefer idle cpus
 			 * to improve latency
 			 */
-			if (idle_cpu(iter_cpu)) {
+			if (tt_idle_cpu(iter_cpu)) {
 				new_cpu = iter_cpu;
 				goto out;
 			}
@@ -1445,41 +1445,15 @@ int select_turbo_cpu(struct task_struct *p)
 	return target_cpu;
 }
 
-/* copy from sched/core.c */
-static void set_load_weight(struct task_struct *p, bool update_load)
-{
-	int prio = p->static_prio - MAX_RT_PRIO;
-	struct load_weight *load = &p->se.load;
-
-	/*
-	 * SCHED_IDLE tasks get minimal weight:
-	 */
-	if (task_has_idle_policy(p)) {
-		load->weight = scale_load(WEIGHT_IDLEPRIO);
-		load->inv_weight = WMULT_IDLEPRIO;
-		return;
-	}
-
-	/*
-	 * SCHED_OTHER tasks have to update their load when changing their
-	 * weight
-	 */
-	if (update_load && p->sched_class == &fair_sched_class) {
-		reweight_task(p, prio);
-	} else {
-		load->weight = scale_load(sched_prio_to_weight[prio]);
-		load->inv_weight = sched_prio_to_wmult[prio];
-	}
-}
 
 #if IS_ENABLED(CONFIG_ARM64)
 /**
- * idle_cpu - is a given CPU idle currently?
+ * tt_idle_cpu - is a given CPU idle currently?
  * @cpu: the processor in question.
  *
  * Return: 1 if the CPU is currently idle. 0 otherwise.
  */
-int idle_cpu(int cpu)
+int tt_idle_cpu(int cpu)
 {
 	struct rq *rq = cpu_rq(cpu);
 
@@ -1576,12 +1550,12 @@ static void rwsem_start_turbo_inherit(struct rw_semaphore *sem)
 		return;
 
 	spin_lock_irqsave(&RWSEM_SPIN_LOCK, flags);
-	owner = rwsem_owner(sem);
+	owner = tt_rwsem_owner(sem);
 	should_inherit = should_set_inherit_turbo(current);
 	if (should_inherit) {
 		inherited_owner = get_inherit_task(sem);
 		turbo_data = get_task_turbo_t(current);
-		if (owner && !is_rwsem_reader_owned(sem) &&
+		if (owner && !tt_is_rwsem_reader_owned(sem) &&
 		    !is_turbo_task(owner) &&
 		    !inherited_owner) {
 			for (i = 0; i < INHERITED_RWSEM_COUNT; i++)
@@ -2268,7 +2242,7 @@ static void sys_set_turbo_task(struct task_struct *p)
 	add_turbo_list(p);
 }
 
-int init_cpu_time(void)
+int tt_init_cpu_time(void)
 {
 	int i;
 
@@ -2488,7 +2462,7 @@ static int __init init_task_turbo(void)
 		goto register_failed;
 	}
 
-	ret = init_cpu_time();
+	ret = tt_init_cpu_time();
 	if (ret) {
 		pr_info("%s: init cpu time failed, returned %d\n", TAG, ret);
 		goto register_failed;

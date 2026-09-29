@@ -15,6 +15,7 @@
 #include <linux/sched/clock.h>
 #include <linux/energy_model.h>
 #include <linux/of_platform.h>
+#include <linux/platform_device.h>
 #include <linux/cpuset.h>
 #include "common.h"
 #include "cpufreq.h"
@@ -468,7 +469,7 @@ static unsigned long mtk_scale_rt_capacity(int cpu)
 
 	used = READ_ONCE(rq->avg_rt.util_avg);
 	used += READ_ONCE(rq->avg_dl.util_avg);
-	used += thermal_load_avg(rq);
+	used += READ_ONCE(per_cpu(thermal_pressure, cpu));
 
 	if (unlikely(used >= max))
 		return 1;
@@ -484,7 +485,6 @@ void mtk_update_cpu_capacity(int cpu, unsigned long cap_orig, int wl, int caller
 	unsigned long capacity = mtk_scale_rt_capacity(cpu);
 
 	WRITE_ONCE(per_cpu(cpu_scale, cpu), cap_orig);
-	cpu_rq(cpu)->cpu_capacity_orig = arch_scale_cpu_capacity(cpu);
 
 	if (!capacity)
 		capacity = 1;
@@ -500,7 +500,7 @@ void mtk_update_cpu_capacity(int cpu, unsigned long cap_orig, int wl, int caller
 /* hooked from k66 update_cpu_capacity() */
 void hook_update_cpu_capacity(void *data, int cpu, unsigned long *capacity)
 {
-	unsigned long cap_ceiling, capacity_orig = capacity_orig_of(cpu);
+	unsigned long cap_ceiling, capacity_orig = arch_scale_cpu_capacity(cpu);
 
 	cap_ceiling = min_t(unsigned long, *capacity, get_cpu_gear_uclamp_max_capacity(cpu));
 	*capacity = clamp_t(unsigned long, cap_ceiling,
@@ -674,8 +674,8 @@ void init_sys_max_cap_cpu(void)
 	unsigned int cpu, sys_max_cap = 0;
 
 	for_each_possible_cpu(cpu)
-		if (capacity_orig_of(cpu) > sys_max_cap) {
-			sys_max_cap = capacity_orig_of(cpu);
+		if (arch_scale_cpu_capacity(cpu) > sys_max_cap) {
+			sys_max_cap = arch_scale_cpu_capacity(cpu);
 			sys_max_cap_cluster = topology_cluster_id(cpu);
 		}
 }
@@ -734,8 +734,8 @@ void update_curr_collab_state(bool *is_cpu_to_update_thermal)
 
 				mtk_update_cpu_capacity(cpu, cap, wl, CAP_UPDATED_BY_DPT);
 
-				if (capacity_orig_of(cpu) > sys_max_cap) {
-					sys_max_cap = capacity_orig_of(cpu);
+				if (arch_scale_cpu_capacity(cpu) > sys_max_cap) {
+					sys_max_cap = arch_scale_cpu_capacity(cpu);
 					__sys_max_cap_cluster = topology_cluster_id(cpu);
 				}
 			}
@@ -2726,7 +2726,7 @@ unsigned long mtk_cpu_util_next(int cpu, struct task_struct *p, int dst_cpu, int
 		trace_sched_runnable_boost(is_runnable_boost_enable(), boost, cfs_rq->avg.util_avg,
 				cfs_rq->avg.util_est, runnable, util);
 
-	return min(util, capacity_orig_of(cpu) + 1);
+	return min(util, arch_scale_cpu_capacity(cpu) + 1);
 }
 EXPORT_SYMBOL_GPL(mtk_cpu_util_next);
 

@@ -5,6 +5,9 @@
 #ifndef _SCHED_COMMON_H
 #define _SCHED_COMMON_H
 
+#include <linux/topology.h>
+#include <linux/sched/topology.h>
+
 #define MTK_VENDOR_DATA_SIZE_TEST(mstruct, kstruct)		\
 	BUILD_BUG_ON(sizeof(mstruct) > (sizeof(u64) *		\
 		ARRAY_SIZE(((kstruct *)0)->android_vendor_data1)))
@@ -186,6 +189,11 @@ extern void mtk_map_util_freq(void *data, unsigned long util,
 #define mtk_map_util_freq(data, util, cap, next_freq)
 #endif /* CONFIG_NONLINEAR_FREQ_CTL */
 
+enum cpu_util_type {
+	FREQUENCY_UTIL,
+	ENERGY_UTIL,
+};
+
 #if IS_ENABLED(CONFIG_MTK_CPUFREQ_SUGOV_EXT)
 DECLARE_PER_CPU(int, cpufreq_idle_cpu);
 DECLARE_PER_CPU(spinlock_t, cpufreq_idle_cpu_lock);
@@ -210,7 +218,7 @@ static inline int rt_rq_throttled(struct rt_rq *rt_rq)
 #else /* !CONFIG_RT_GROUP_SCHED */
 static inline int rt_rq_throttled(struct rt_rq *rt_rq)
 {
-	return rt_rq->rt_throttled;
+	return false;
 }
 #endif
 

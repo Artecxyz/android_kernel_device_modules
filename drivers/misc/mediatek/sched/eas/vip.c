@@ -754,7 +754,7 @@ void set_tgid_basic_vip(int tgid)
 	rcu_read_lock();
 	group_leader = find_task_by_vpid(tgid);
 	if (group_leader) {
-		list_for_each_entry(p, &group_leader->thread_group, thread_group) {
+		list_for_each_entry(p, &group_leader->signal->thread_head, thread_node) {
 			get_task_struct(p);
 			vts = &((struct mtk_task *) p->android_vendor_data1)->vip_task;
 			vts->basic_vip = true;
@@ -773,7 +773,7 @@ void unset_tgid_basic_vip(int tgid)
 	rcu_read_lock();
 	group_leader = find_task_by_vpid(tgid);
 	if (group_leader) {
-		list_for_each_entry(p, &group_leader->thread_group, thread_group) {
+		list_for_each_entry(p, &group_leader->signal->thread_head, thread_node) {
 			get_task_struct(p);
 			vts = &((struct mtk_task *) p->android_vendor_data1)->vip_task;
 			vts->basic_vip = false;
@@ -1147,7 +1147,7 @@ void vip_cfs_tick(struct rq *rq)
 	 * If the current is not VIP means, we have to re-schedule to
 	 * see if we can run any other task including VIP tasks.
 	 */
-	if ((vrq->vip_tasks.next != &vts->vip_list) && rq->cfs.h_nr_running > 1)
+	if ((vrq->vip_tasks.next != &vts->vip_list) && rq->cfs.h_nr_queued > 1)
 		resched_curr(rq);
 
 out:
@@ -1180,9 +1180,7 @@ void vip_scheduler_tick(void *unused, struct rq *rq)
 	for (; se; se = NULL)
 #endif
 
-extern void set_next_entity(struct cfs_rq *cfs_rq, struct sched_entity *se);
 void vip_replace_next_task_fair(void *unused, struct rq *rq, struct task_struct **p,
-				struct sched_entity **se, bool *repick, bool simple,
 				struct task_struct *prev)
 {
 	struct vip_rq *vrq = &per_cpu(vip_rq, cpu_of(rq));
@@ -1203,17 +1201,11 @@ void vip_replace_next_task_fair(void *unused, struct rq *rq, struct task_struct 
 	vip = vts_to_ts(vts);
 
 	*p = vip;
-	*se = &vip->se;
-	*repick = true;
-
-	if (simple) {
-		for_each_sched_entity((*se))
-			set_next_entity(cfs_rq_of(*se), *se);
-	}
 }
 
 __no_kcsan
-void vip_dequeue_task(void *unused, struct rq *rq, struct task_struct *p, int flags)
+void vip_dequeue_task(void *unused, struct rq *rq, struct task_struct *p, int flags,
+			bool *dequeue_task_result)
 {
 	struct vip_task_struct *vts = &((struct mtk_task *) p->android_vendor_data1)->vip_task;
 	if (unlikely(!vip_enable))

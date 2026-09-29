@@ -18,6 +18,7 @@
 #include <linux/of_address.h>
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
+#include <linux/of_platform.h>
 #include <linux/pm_opp.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
@@ -194,19 +195,6 @@ int check_curve_adj_support(struct device_node *dvfs_node)
 		curve_adj_support = false;
 
 	return 0;
-}
-
-void arch_get_cluster_cpus(struct cpumask *cpus, int cluster_id)
-{
-	unsigned int cpu;
-
-	cpumask_clear(cpus);
-	for_each_possible_cpu(cpu) {
-		int cpu_cluster_id = topology_cluster_id(cpu);
-
-		if (cpu_cluster_id == cluster_id)
-			cpumask_set_cpu(cpu, cpus);
-	}
 }
 
 struct em_base_info *mtk_get_em_base_info(void)

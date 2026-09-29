@@ -7,12 +7,12 @@ subdir-ccflags-y += -I$(MTK_MBRAINK_FOLDER)
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/swpm/inc/
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/swpm/inc/
 
-ifeq ($(CONFIG_MTK_SWPM_MODULE),$(filter $(CONFIG_MTK_SWPM_MODULE),m))
+ifneq ($(filter y m,$(CONFIG_MTK_SWPM_MODULE)),)
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/swpm/modules/debug/v6899
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/swpm/modules/debug/v6899/subsys
 endif
 
-ifeq ($(CONFIG_MTK_FPSGO_V3),m)
+ifneq ($(filter y m,$(CONFIG_MTK_FPSGO_V3)),)
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/performance/fpsgo_v3/fstb/
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/performance/fpsgo_v3/fstb/
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/performance/fpsgo_v3/mt-plat/
@@ -25,14 +25,14 @@ subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/spmi/
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/regulator/
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/regulator/
 
-ifeq ($(CONFIG_MTK_GPU_SUPPORT),m)
+ifneq ($(filter y m,$(CONFIG_MTK_GPU_SUPPORT)),)
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/gpu/mediatek/ged/include/
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/gpu/mediatek/ged/include/
 endif
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/gpu/mediatek/gpufreq/v2/include/
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/gpu/mediatek/gpufreq/v2/include/
 
-ifeq ($(CONFIG_MTK_SYS_RES_DBG_SUPPORT),m)
+ifneq ($(filter y m,$(CONFIG_MTK_SYS_RES_DBG_SUPPORT)),)
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/lpm/modules/debug/sys_res
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/lpm/modules/debug/sys_res
 
@@ -47,7 +47,7 @@ endif
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/scp/rv
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/scp/rv
 
-ifeq ($(CONFIG_MTK_DVFSRC_MB),m)
+ifneq ($(filter y m,$(CONFIG_MTK_DVFSRC_MB)),)
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/dvfsrc/
 endif
 
@@ -67,10 +67,9 @@ subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/pbm/
 
 ccflags-y += -I$(srctree)/drivers/misc/mediatek/qos/
 
-ifeq ($(CONFIG_DEVICE_MODULES_SCSI_UFS_MEDIATEK),m)
+ifneq ($(filter y m,$(CONFIG_DEVICE_MODULES_SCSI_UFS_MEDIATEK)),)
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/ufs/
 endif
-
 
 subdir-ccflags-y += -Wformat
 
@@ -79,6 +78,6 @@ obj-${CONFIG_MTK_MBRAINK_MT6899} += ${BUILD_MBRAINK_MODULE_NAME}.o
 
 ${BUILD_MBRAINK_MODULE_NAME}-objs += mbraink_v6899.o mbraink_v6899_memory.o mbraink_v6899_audio.o mbraink_v6899_battery.o mbraink_v6899_power.o mbraink_v6899_gpu.o mbraink_v6899_gps.o mbraink_v6899_wifi.o mbraink_v6899_camera.o
 
-ifeq ($(CONFIG_MTK_SWPM_MODULE),$(filter $(CONFIG_MTK_SWPM_MODULE),m))
+ifneq ($(filter y m,$(CONFIG_MTK_SWPM_MODULE)),)
 ${BUILD_MBRAINK_MODULE_NAME}-objs += mbraink_sys_res_plat.o mbraink_sys_res_mbrain_plat.o mbraink_sys_res.o mbraink_sys_res_mbrain_dbg.o
 endif

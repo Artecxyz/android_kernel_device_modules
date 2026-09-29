@@ -19,7 +19,7 @@ subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/power_throttl
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/mbraink/mbraink_auto
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/mbraink/mbraink_auto
 
-ifeq ($(CONFIG_MTK_LOW_POWER_MODULE),m)
+ifneq ($(filter y m,$(CONFIG_MTK_LOW_POWER_MODULE)),)
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/lpm/modules/debug/v2
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/lpm/modules/debug/v2
 
@@ -27,15 +27,18 @@ ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/lpm/modules/include
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/lpm/modules/include
 endif
 
-ifeq ($(CONFIG_DEVICE_MODULES_VIDEO_MEDIATEK_VCODEC),m)
+ifneq ($(filter y m,$(CONFIG_DEVICE_MODULES_VIDEO_MEDIATEK_VCODEC)),)
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/videocodec/
-subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/misc/mediatek/videocodec/
+subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/videocodec/
+ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/media/platform/mtk-vcodec/
+subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/media/platform/mtk-vcodec/
+ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/slbc
+subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/slbc
 endif
 
 ccflags-y += -I$(srctree)/sound/usb
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/usb/
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/usb/
-
 
 subdir-ccflags-y += -Wformat
 
@@ -45,10 +48,10 @@ obj-${CONFIG_MTK_MBRAINK_BRIDGE} += bridge/
 
 mtk_mbraink-objs += mbraink_power.o mbraink_video.o mbraink_process.o mbraink.o mbraink_memory.o mbraink_gpu.o mbraink_audio.o mbraink_cpufreq.o mbraink_battery.o mbraink_pmu.o mbraink_gps.o mbraink_wifi.o mbraink_usb.o
 
-ifeq ($(CONFIG_MTK_MBRAINK_MT8678),m)
+ifneq ($(filter y m,$(CONFIG_MTK_MBRAINK_MT8678)),)
 mtk_mbraink-objs += mbraink_auto/mbraink_auto.o
 
-ifeq ($(CONFIG_GRT_HYPERVISOR),m)
+ifneq ($(filter y m,$(CONFIG_GRT_HYPERVISOR)),)
 mtk_mbraink-objs += mbraink_auto/mbraink_hypervisor_virtio.o mbraink_auto/mbraink_hypervisor.o
 
 subdir-ccflags-y += -I$(srctree)/kernel/

@@ -6,6 +6,7 @@
 #include <linux/module.h>
 #include <linux/sched/cputime.h>
 #include <linux/of_platform.h>
+#include <linux/platform_device.h>
 #include <sched/sched.h>
 #include <sugov/cpufreq.h>
 #include "common.h"
@@ -1055,10 +1056,16 @@ static inline unsigned long task_util_est(struct task_struct *p)
 
 static inline s64 entity_key(struct cfs_rq *cfs_rq, struct sched_entity *se)
 {
-	return (s64)(se->vruntime - cfs_rq->min_vruntime);
+	return (s64)(se->vruntime - cfs_rq->zero_vruntime);
 }
 
 int _entity_eligible(struct cfs_rq *cfs_rq, struct sched_entity *se)
+{
+	return entity_eligible(cfs_rq, se);
+}
+
+#if 0
+int _entity_eligible_66(struct cfs_rq *cfs_rq, struct sched_entity *se)
 {
 	struct sched_entity *curr = cfs_rq->curr;
 	s64 avg = cfs_rq->avg_vruntime;
@@ -1073,6 +1080,7 @@ int _entity_eligible(struct cfs_rq *cfs_rq, struct sched_entity *se)
 
 	return avg >= entity_key(cfs_rq, se) * load;
 }
+#endif
 
 void mtk_sched_switch(void *data, struct task_struct *prev,
 		struct task_struct *next, struct rq *rq)
@@ -1110,7 +1118,6 @@ void mtk_update_misfit_status(void *data, struct task_struct *p, struct rq *rq, 
 
 	if (!p || p->nr_cpus_allowed == 1) {
 		rq->misfit_task_load = 0;
-		rq->misfit_reason = -1;
 		return;
 	}
 
@@ -1121,7 +1128,6 @@ void mtk_update_misfit_status(void *data, struct task_struct *p, struct rq *rq, 
 	fits = util_fits_capacity(util, uclamp_min, uclamp_max, capacity, cpu_of(rq));
 	if (fits > 0) {
 		rq->misfit_task_load = 0;
-		rq->misfit_reason = -1;
 		goto out;
 	}
 
@@ -1131,7 +1137,6 @@ void mtk_update_misfit_status(void *data, struct task_struct *p, struct rq *rq, 
 	 */
 	misfit_task_load = task_h_load(p);
 	rq->misfit_task_load = max_t(unsigned long, misfit_task_load, 1);
-	rq->misfit_reason = MISFIT_PERF;
 
 out:
 	if (trace_sched_mtk_update_misfit_status_enabled())

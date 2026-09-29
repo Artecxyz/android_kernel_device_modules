@@ -19,7 +19,7 @@ struct ppm_data {
 	bool init;
 };
 
-extern void __iomem *csram_base;
+extern void __iomem *perf_csram_base;
 extern void __iomem *u_tcm_base;
 extern void __iomem *stall_tcm_base;
 
