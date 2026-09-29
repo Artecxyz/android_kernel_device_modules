@@ -109,7 +109,7 @@ int mkp_update_sharebuf_hvc_call(uint32_t policy, uint32_t handle, unsigned long
 int __init mkp_setup_essential_hvc_call(unsigned long phys_offset, unsigned long fixaddr_top,
 	unsigned long fixaddr_real_start);
 
-int __init mkp_start_granting_hvc_call(void);
+int mkp_start_granting_hvc_call(void);
 
 void mkp_hvc_lock(unsigned long *flags);
 void mkp_hvc_unlock(unsigned long flags);

@@ -333,7 +333,7 @@ int __init mkp_setup_essential_hvc_call(unsigned long phys_offset,
 }
 
 /* Tell MKP service it should start granting */
-int __init mkp_start_granting_hvc_call(void)
+int mkp_start_granting_hvc_call(void)
 {
 	struct arm_smccc_res res;
 	int mkp_hvc_fast_call_id;
@@ -344,7 +344,7 @@ int __init mkp_start_granting_hvc_call(void)
 
 	mkp_hvc_lock(&flags);
 	if (grant_ticket)
-		*grant_ticket = 0;
+		*grant_ticket = subscribe;
 	mkp_smccc_hvc_raw(mkp_hvc_fast_call_id, 0, 0, 0, 0, 0, 0, 0, &res);
 	mkp_hvc_unlock(flags);
 

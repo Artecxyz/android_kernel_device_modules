@@ -182,6 +182,8 @@ static void probe_android_rvh_set_module_core_rw_nx(void *ignore,
 bool full_kernel_code_2m;
 #endif
 
+static bool mkp_krn_protect_done;
+
 #if !IS_ENABLED(CONFIG_KASAN_GENERIC) && !IS_ENABLED(CONFIG_KASAN_SW_TAGS)
 #if !IS_ENABLED(CONFIG_GCOV_KERNEL)
 static void mkp_protect_kernel_work_fn(struct work_struct *work);
@@ -204,6 +206,14 @@ static void mkp_protect_kernel_work_fn(struct work_struct *work)
 	bool kernel_code_perf = false;
 	unsigned long addr_start_2m = 0, addr_end_2m = 0;
 #endif
+
+	if (!THIS_MODULE && system_state != SYSTEM_RUNNING) {
+		if (--retry_num >= 0)
+			schedule_delayed_work(&mkp_pk_work, HZ);
+		else
+			MKP_ERR("protect krn: give up waiting SYSTEM_RUNNING\n");
+		return;
+	}
 
 	if (policy_ctrl[MKP_POLICY_KERNEL_CODE] &&
 		policy_ctrl[MKP_POLICY_KERNEL_RODATA]) {
@@ -317,8 +327,12 @@ static void mkp_protect_kernel_work_fn(struct work_struct *work)
 		else {
 			ret = mkp_set_mapping_ro(policy, handle);
 			pr_info("mkp: protect krn rodata done\n");
+			mkp_krn_protect_done = true;
 		}
 	}
+
+	if (!THIS_MODULE && mkp_krn_protect_done)
+		mkp_start_granting_hvc_call();
 
 protect_krn_fail:
 	p_stext = NULL;
@@ -871,7 +885,10 @@ static int __init protect_mkp_self(void)
 		module_enable_nx(THIS_MODULE, MKP_POLICY_MKP);
 		module_enable_x(THIS_MODULE, MKP_POLICY_MKP);
 	}
-	mkp_start_granting_hvc_call();
+	if (THIS_MODULE) {
+		mkp_start_granting_hvc_call();
+		return 0;
+	}
 	return 0;
 }
 
