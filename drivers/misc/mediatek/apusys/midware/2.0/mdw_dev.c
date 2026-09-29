@@ -5,6 +5,7 @@
 
 #include <linux/slab.h>
 
+#include <linux/of.h>
 #include "mdw_cmn.h"
 #include "mdw_cmd.h"
 

@@ -4,6 +4,7 @@
  */
 
 #include <linux/errno.h>
+#include <linux/kmemleak.h>
 #include <linux/slab.h>
 #include <linux/dma-direction.h>
 #include <linux/scatterlist.h>

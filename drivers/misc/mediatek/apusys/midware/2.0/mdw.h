@@ -44,6 +44,7 @@
 /* history parameter */
 #define MDW_NUM_HISTORY 2
 #define MDW_NUM_PREDICT_CMD 16
+DEFINE_MIN_HEAP(uint64_t, mdw_min_heap);
 #define MDW_POWER_GAIN_TH 7680 //us
 #define MDW_PERIOD_TOLERANCE_TH(x) (x*10/100) //ms
 #define MDW_IPTIME_TOLERANCE_TH(x) (x*10/100) //ms
@@ -274,7 +275,7 @@ struct mdw_device {
 	/* cmd history */
 	uint64_t idle_time_ts;
 	uint64_t predict_cmd_ts[MDW_NUM_PREDICT_CMD];
-	struct min_heap heap;
+	struct mdw_min_heap heap;
 	atomic_t cmd_running;
 	struct mutex h_mtx;
 

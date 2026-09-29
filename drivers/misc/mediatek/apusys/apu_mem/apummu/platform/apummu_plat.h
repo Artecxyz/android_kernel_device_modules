@@ -7,6 +7,7 @@
 #ifndef __APUSYS_APUMMU_PLAT_H__
 #define __APUSYS_APUMMU_PLAT_H__
 
+#include <linux/platform_device.h>
 /* apummu paltform data */
 struct apummu_plat {
 	unsigned int slb_wait_time;

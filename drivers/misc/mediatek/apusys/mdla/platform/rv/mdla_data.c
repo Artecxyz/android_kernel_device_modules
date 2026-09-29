@@ -3,6 +3,7 @@
  * Copyright (c) 2021 MediaTek Inc.
  */
 #include <linux/mm.h>
+#include <linux/of.h>
 #include <linux/fs.h>
 #include <linux/slab.h>
 #include <linux/string.h>

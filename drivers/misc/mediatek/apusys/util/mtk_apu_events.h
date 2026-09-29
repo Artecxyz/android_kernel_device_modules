@@ -12,7 +12,7 @@
 
 #include <linux/tracepoint.h>
 
-TRACE_EVENT(tracing_mark_write,
+TRACE_EVENT(tracing_mark_write_apusys,
 	TP_PROTO(char *s),
 	TP_ARGS(s),
 	TP_STRUCT__entry(
