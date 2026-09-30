@@ -2046,7 +2046,8 @@ static void mtk_iommu_release_device(struct device *dev)
 
 	larbid = MTK_M4U_TO_LARB(fwspec->ids[0]);
 	larbdev = data->larb_imu[larbid].dev;
-	device_link_remove(dev, larbdev);
+	if (larbdev)
+		device_link_remove(dev, larbdev);
 }
 
 static struct iommu_group *mtk_iommu_device_group(struct device *dev)
