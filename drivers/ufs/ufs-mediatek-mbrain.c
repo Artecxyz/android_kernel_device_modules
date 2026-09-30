@@ -50,6 +50,8 @@ int ufs_mb_register(struct platform_device *pdev,  ufs_mb_event_notify notify)
 	struct ufs_hba *hba;
 
 	hba = dev_get_drvdata(&pdev->dev);
+	if (!hba)
+		return -EPROBE_DEFER;
 	host = ufshcd_get_variant(hba);
 
 	if (host->mb_notify) {
@@ -68,6 +70,8 @@ int ufs_mb_unregister(struct platform_device *pdev)
 	struct ufs_mtk_host *host;
 
 	hba = dev_get_drvdata(&pdev->dev);
+	if (!hba)
+		return 0;
 	host = ufshcd_get_variant(hba);
 	host->mb_notify = NULL;
 
