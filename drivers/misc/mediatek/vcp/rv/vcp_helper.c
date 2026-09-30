@@ -3767,33 +3767,6 @@ static struct platform_driver mtk_vcp_io_acp_codec = {
 	},
 };
 
-static bool vcp_early_kick_done;
-static int __init vcp_early_boot_init(void)
-{
-	struct device_node *np;
-	struct arm_smccc_res res;
-	unsigned int support = 0;
-
-	np = of_find_compatible_node(NULL, NULL, "mediatek,vcp");
-	if (!np)
-		return 0;
-	of_property_read_u32(np, "vcp-support", &support);
-	if (support == 0 || !of_property_read_bool(np, "vcp-ao-feature")) {
-		of_node_put(np);
-		return 0;
-	}
-	of_node_put(np);
-
-	arm_smccc_smc(MTK_SIP_TINYSYS_VCP_CONTROL,
-		MTK_TINYSYS_VCP_KERNEL_OP_RESET_SET,
-		1, 0, 0, 0, 0, 0, &res);
-	vcp_register_feature(RTOS_FEATURE_ID);
-	vcp_early_kick_done = true;
-	pr_notice("[VCP] early boot kick done (rodin b59)\n");
-
-	return 0;
-}
-arch_initcall_sync(vcp_early_boot_init);
 
 /*
  * driver initialization entry point
@@ -3963,7 +3936,7 @@ static int __init vcp_init(void)
 	register_devapc_power_callback(&devapc_power_handle);
 #endif
 
-	if (vcp_ao && !vcp_early_kick_done) {
+	if (vcp_ao) {
 		pr_notice("[VCP] %s core0 status: 0x%x\n", __func__, readl(R_CORE0_STATUS));
 		arm_smccc_smc(MTK_SIP_TINYSYS_VCP_CONTROL,
 			MTK_TINYSYS_VCP_KERNEL_OP_RESET_SET,
@@ -4045,7 +4018,7 @@ static void __exit vcp_exit(void)
 	platform_driver_unregister(&mtk_vcp_device);
 }
 
-device_initcall_sync(vcp_init);
+device_initcall(vcp_init);
 module_exit(vcp_exit);
 
 MODULE_DESCRIPTION("MEDIATEK Module VCP driver");
