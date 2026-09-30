@@ -89,7 +89,7 @@ void __exit swpm_cpu_v6899_dbg_exit(void)
 	swpm_cpu_v6899_exit();
 }
 
-module_init(swpm_cpu_v6899_dbg_init);
+late_initcall_sync(swpm_cpu_v6899_dbg_init);
 module_exit(swpm_cpu_v6899_dbg_exit);
 
 MODULE_LICENSE("GPL");

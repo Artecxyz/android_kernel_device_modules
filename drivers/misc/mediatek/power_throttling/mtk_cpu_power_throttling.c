@@ -311,6 +311,14 @@ static int mtk_cpu_power_throttling_probe(struct platform_device *pdev)
 	for_each_possible_cpu(cpu) {
 		policy = cpufreq_cpu_get(cpu);
 		if (!policy) {
+			pr_info("cpu[%d]: cpufreq policy not ready, defer probe\n", cpu);
+			return -EPROBE_DEFER;
+		}
+		cpufreq_cpu_put(policy);
+	}
+	for_each_possible_cpu(cpu) {
+		policy = cpufreq_cpu_get(cpu);
+		if (!policy) {
 			pr_info("cpu[%d]: failed to get cpufreq policy\n", cpu);
 			continue;
 		}

@@ -1399,8 +1399,9 @@ int init_mtk_adsp_dram_segment(void)
 		dram->size = adsp_get_reserve_mem_size(dsp_mem_id[i]);
 		dram->va_addr = (u64)dram->vir_addr;
 
-		if (!dram->phy_addr || !dram->size || !dram->vir_addr)
-			return -ENOMEM;
+		if (!dram->phy_addr || !dram->size || !dram->vir_addr) {
+			return -EPROBE_DEFER;
+		}
 
 		dsp_dram_pool[i] = gen_pool_create(MIN_DSP_SHIFT, -1);
 		if (!dsp_dram_pool[i])

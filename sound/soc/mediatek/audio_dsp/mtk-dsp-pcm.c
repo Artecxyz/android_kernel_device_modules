@@ -234,6 +234,13 @@ static int dsp_pcm_dev_probe(struct platform_device *pdev)
 			pdev->dev.of_node->name, pdev->dev.of_node->full_name);
 	}
 
+	ret = init_mtk_adsp_dram_segment();
+	if (ret) {
+		pr_info("%s(), init_mtk_adsp_dram_segment fail: %d\n",
+			__func__, ret);
+		goto err_platform;
+	}
+
 	ret = snd_soc_register_component(&pdev->dev,
 					 &mtk_dsp_pcm_platform,
 					 dsp->dai_drivers,
@@ -247,12 +254,6 @@ static int dsp_pcm_dev_probe(struct platform_device *pdev)
 	set_dsp_base((void *)dsp);
 	dsp_pcm_taskattr_init(pdev);
 
-	ret = init_mtk_adsp_dram_segment();
-	if (ret) {
-		pr_info("%s(), init_mtk_adsp_dram_segment fail: %d\n",
-			__func__, ret);
-		goto err_platform;
-	}
 
 	ret = mtk_adsp_init_gen_pool(dsp);
 	if (ret) {
@@ -275,6 +276,8 @@ static int dsp_pcm_dev_probe(struct platform_device *pdev)
 	mtk_audio_register_notify();
 
 err_platform:
+	if (ret == -EPROBE_DEFER)
+		return ret;
 	return 0;
 }
 

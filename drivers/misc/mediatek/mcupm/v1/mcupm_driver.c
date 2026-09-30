@@ -271,8 +271,15 @@ static int mcupm_reserve_memory_init(void)
 	if (NUMS_MCUPM_MEM_ID == 0)
 		return 0;
 
-	if (mcupm_mem_base_phys == 0)
-		return -ENOMEM;
+	if (mcupm_mem_base_phys == 0) {
+		has_reserved_memory = false;
+		skip_logger = true;
+		for (id = 0; id < NUMS_MCUPM_MEM_ID; id++) {
+			mcupm_reserve_mblock[id].start_phys = 0x0;
+			mcupm_reserve_mblock[id].start_virt = 0x0;
+		}
+		return 0;
+	}
 
 	accumlate_memory_size = 0;
 	mcupm_mem_base_virt = (phys_addr_t)(uintptr_t)

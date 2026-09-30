@@ -3231,11 +3231,6 @@ static int scp_device_probe(struct platform_device *pdev)
 			pr_info("[SCP] get '%s' fail\n", scp_ipi_irqs[i].name);
 	}
 
-	ret = mtk_ipi_device_register(&scp_ipidev, pdev, &scp_mboxdev,
-				      SCP_IPI_COUNT);
-	if (ret)
-		pr_notice("[SCP] ipi_dev_register fail, ret %d\n", ret);
-
 	if (!scp_resource_dump_init(pdev))
 		return -ENODEV;
 
@@ -3256,6 +3251,11 @@ static int scp_device_probe(struct platform_device *pdev)
 		return ret;
 	}
 #endif
+
+	ret = mtk_ipi_device_register(&scp_ipidev, pdev, &scp_mboxdev,
+				      SCP_IPI_COUNT);
+	if (ret)
+		pr_notice("[SCP] ipi_dev_register fail, ret %d\n", ret);
 
 	/* scp feature table probe */
 	ret = scp_feature_table_probe(pdev);

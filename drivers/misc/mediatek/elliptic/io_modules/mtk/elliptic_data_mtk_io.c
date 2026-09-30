@@ -58,13 +58,19 @@ int32_t elliptic_debug_io_open(void)
 
 	pr_info("[ELUS] %s()", __func__);
 	if (debug_segment.reserved == 0) {
-		debug_segment.phys =
+		phys_addr_t dbg_phys =
 			scp_get_reserve_mem_phys(SCP_ELLIPTIC_DEBUG_MEM);
-		debug_segment.virt =
+		phys_addr_t dbg_virt =
 			scp_get_reserve_mem_virt(SCP_ELLIPTIC_DEBUG_MEM);
-		debug_segment.size =
+		phys_addr_t dbg_size =
 			scp_get_reserve_mem_size(SCP_ELLIPTIC_DEBUG_MEM);
-		debug_segment.reserved = 1;
+
+		if (dbg_phys && dbg_virt && dbg_size) {
+			debug_segment.phys = dbg_phys;
+			debug_segment.virt = dbg_virt;
+			debug_segment.size = dbg_size;
+			debug_segment.reserved = 1;
+		}
 	}
 	return elliptic_data_io_write(ELLIPTIC_INIT_DEBUG_SEGMENT,
 				(const char *)&debug_segment,

@@ -275,7 +275,7 @@ int __init eara_thrm_pre_init(void)
 	return 0;
 }
 
-module_init(eara_thrm_pre_init);
+late_initcall(eara_thrm_pre_init);
 module_exit(eara_thrm_pre_exit);
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("MediaTek Frame Rate Smoother");

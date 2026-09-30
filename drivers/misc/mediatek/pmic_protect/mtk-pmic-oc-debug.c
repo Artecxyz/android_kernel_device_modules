@@ -10,6 +10,7 @@
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
+#include <linux/kernel.h>
 #include <linux/regulator/consumer.h>
 #if IS_ENABLED(CONFIG_MTK_AEE_FEATURE)
 #include <aee.h>
@@ -215,6 +216,8 @@ static int register_oc_notifier(struct platform_device *pdev,
 		if (PTR_ERR(reg) == -EPROBE_DEFER)
 			return PTR_ERR(reg);
 		else if (IS_ERR(reg)) {
+			if (system_state != SYSTEM_RUNNING)
+				return -EPROBE_DEFER;
 			dev_notice(&pdev->dev, "fail to get regulator %s\n",
 				   oc_debug->name);
 			continue;
