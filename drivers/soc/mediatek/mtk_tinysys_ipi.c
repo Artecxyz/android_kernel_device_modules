@@ -16,6 +16,7 @@
 #include <linux/rpmsg/mtk_rpmsg.h>
 #include <linux/soc/mediatek/mtk-mbox.h>
 #include <linux/soc/mediatek/mtk_tinysys_ipi.h>
+#include <linux/notifier.h>
 #include <linux/freezer.h>
 
 #define MS_TO_NS(x) ((x)*1000000)
@@ -139,6 +140,17 @@ void ipi_monitor_dump(struct mtk_ipi_device *ipidev)
 }
 EXPORT_SYMBOL(ipi_monitor_dump);
 
+static BLOCKING_NOTIFIER_HEAD(mtk_ipi_dev_ready_chain);
+
+int mtk_ipi_dev_register_ready_notifier(struct notifier_block *nb)
+{
+	if (!nb || !nb->notifier_call)
+		return -EINVAL;
+
+	return blocking_notifier_chain_register(&mtk_ipi_dev_ready_chain, nb);
+}
+EXPORT_SYMBOL(mtk_ipi_dev_register_ready_notifier);
+
 int mtk_ipi_device_register(struct mtk_ipi_device *ipidev,
 		struct platform_device *pdev, struct mtk_mbox_device *mbox,
 		unsigned int ipi_chan_count)
@@ -214,6 +226,8 @@ int mtk_ipi_device_register(struct mtk_ipi_device *ipidev,
 	ipidev->table = ipi_chan_table;
 	ipidev->mbdev = mbox;
 	ipidev->ipi_inited = 1;
+
+	blocking_notifier_call_chain(&mtk_ipi_dev_ready_chain, 0, ipidev);
 
 	pr_info("%s (with %d IPI) has registered.\n",
 		ipidev->name, ipi_chan_count);

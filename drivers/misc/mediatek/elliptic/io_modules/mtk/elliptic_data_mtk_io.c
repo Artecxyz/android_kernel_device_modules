@@ -50,6 +50,9 @@ static elliptic_ipi_scp_to_host_message_t usnd_ipi_receive;
 static struct scp_elliptic_reserved_mem_t debug_segment;
 static struct elliptic_ipi_handler_data_t elliptic_ipi_handler_data;
 
+static bool elliptic_io_inited;
+
+
 int32_t elliptic_debug_io_open(void)
 {
 
@@ -278,6 +281,7 @@ int elliptic_data_io_initialize(void)
 
 	tasklet_init(&elliptic_ipi_handler_data.handle_task, elliptic_data_io_ipi_handle_task, 0);
 	elliptic_ipi_handler_data.task_running = 0;
+	elliptic_io_inited = true;
 
 	status = mtk_ipi_register(&scp_ipidev, IPI_IN_ELLIPTIC_ULTRA_0,
 		(mbox_pin_cb_t)elliptic_data_io_ipi_handler, NULL,
@@ -354,10 +358,13 @@ int32_t elliptic_data_io_write(uint32_t message_id, const char *data,
 
 int elliptic_data_io_cleanup(void)
 {
-	pr_info("[ELUS] Unimplemented");
-    tasklet_kill(&elliptic_ipi_handler_data.handle_task);
-	spin_unlock(&elliptic_ipi_handler_data.tasklet_fifo_isr_spinlock);
-    kfifo_free(&elliptic_ipi_handler_data.fifo);
+	if (!elliptic_io_inited)
+		return 0;
+
+	elliptic_io_inited = false;
+	pr_debug("[ELUS] io cleanup");
+	tasklet_kill(&elliptic_ipi_handler_data.handle_task);
+	kfifo_free(&elliptic_ipi_handler_data.fifo);
 	return 0;
 }
 MODULE_AUTHOR("Elliptic Labs");

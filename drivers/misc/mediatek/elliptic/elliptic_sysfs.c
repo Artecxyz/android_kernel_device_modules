@@ -683,6 +683,7 @@ int elliptic_initialize_sysfs(void)
 		sysfs_create_group_failed = 1;
 		pr_err("[ELUS] failed to create sysfs group");
 		kobject_put(elliptic_sysfs_kobj);
+		elliptic_sysfs_kobj = NULL;
 		return -ENOMEM;
 	}
 
@@ -691,7 +692,11 @@ int elliptic_initialize_sysfs(void)
 
 void elliptic_cleanup_sysfs(void)
 {
+	if (!elliptic_sysfs_kobj)
+		return;
+
 	kobject_put(elliptic_sysfs_kobj);
+	elliptic_sysfs_kobj = NULL;
 }
 
 MODULE_AUTHOR("Elliptic Labs");

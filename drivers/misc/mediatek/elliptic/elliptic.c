@@ -31,11 +31,14 @@
 #include <linux/kfifo.h>
 #include <linux/poll.h>
 #include <linux/kobject.h>
+#include <linux/notifier.h>
+#include <linux/soc/mediatek/mtk_tinysys_ipi.h>
 
 #include "elliptic_sysfs.h"
 #include "elliptic_device.h"
 #include "elliptic_data_io.h"
 #include "elliptic_mixer_controls.h"
+#include "scp.h"
 
 // #include <hwmsensor.h>
 // #include <SCP_sensorHub.h>
@@ -217,7 +220,6 @@ int elliptic_data_initialize(struct elliptic_data
 
 int elliptic_data_cleanup(struct elliptic_data *elliptic_data)
 {
-	spin_unlock(&elliptic_data->fifo_isr_spinlock);
 	kfifo_free(&elliptic_data->fifo_isr);
 	return 0;
 }
@@ -636,7 +638,7 @@ static void elliptic_driver_cleanup(int devices_to_destroy)
 		kfree(elliptic_devices);
 	}
 
-	if (elliptic_class)
+	if (!IS_ERR_OR_NULL(elliptic_class))
 		class_destroy(elliptic_class);
 
 	unregister_chrdev_region(
@@ -688,13 +690,18 @@ static int32_t elliptic_send_calibration_to_engine(size_t calib_data_size)
 
 #endif
 
+static bool elliptic_ready_done;
 
-static int __init elliptic_driver_init(void)
+static int elliptic_setup(void)
 {
+
 	int err;
 	int i;
 	int devices_to_destroy;
 	dev_t device_number;
+
+	if (elliptic_ready_done)
+		return 0;
 
 	err = alloc_chrdev_region(&device_number, 0, ELLIPTIC_NUM_DEVICES,
 		ELLIPTIC_DEVICENAME);
@@ -709,7 +716,7 @@ static int __init elliptic_driver_init(void)
 	elliptic_major = MAJOR(device_number);
 	elliptic_class = class_create("chardev");
 
-	if (elliptic_class == NULL) {
+	if (IS_ERR(elliptic_class)) {
 		pr_err("[ELUS] Class creation failed");
 		goto fail;
 	}
@@ -730,27 +737,35 @@ static int __init elliptic_driver_init(void)
 
 
 	for (i = 0; i < ELLIPTIC_NUM_DEVICES; ++i) {
-		if (elliptic_device_initialize(&elliptic_devices[i], i,
-			elliptic_class)) {
+		err = elliptic_device_initialize(&elliptic_devices[i], i,
+			elliptic_class);
+		if (err) {
 			devices_to_destroy = i;
 			goto fail;
 		}
 
-		if (elliptic_data_initialize(&elliptic_devices[i].el_data,
-			ELLIPTIC_DATA_FIFO_SIZE, ELLIPTIC_WAKEUP_TIMEOUT, i)) {
+		err = elliptic_data_initialize(&elliptic_devices[i].el_data,
+			ELLIPTIC_DATA_FIFO_SIZE, ELLIPTIC_WAKEUP_TIMEOUT, i);
+		if (err) {
+			devices_to_destroy = i + 1;
 			goto fail;
 		}
 	}
 
 	pr_debug("[ELUS] io initialize\n");
-	if (elliptic_data_io_initialize())
+	err = elliptic_data_io_initialize();
+	if (err) {
+		devices_to_destroy = ELLIPTIC_NUM_DEVICES;
 		goto fail;
+	}
 
 	wake_source = wakeup_source_register(NULL, "elliptic_wake_source");
 
 	if (!wake_source){
 		pr_err("[ELUS] failed to register wake source\n");
-		return -ENOMEM;
+		err = -ENOMEM;
+		devices_to_destroy = ELLIPTIC_NUM_DEVICES;
+		goto fail;
 	}
 
 #ifdef ELLIPTIC_LOAD_CALIBRATION_DATA_FROM_FILESYSTEM
@@ -765,9 +780,45 @@ static int __init elliptic_driver_init(void)
 	return 0;
 
 fail:
+	elliptic_cleanup_sysfs();
 	elliptic_driver_cleanup(devices_to_destroy);
 	return err;
 }
+
+static int elliptic_ipi_ready_cb(struct notifier_block *nb,
+				 unsigned long event, void *data)
+{
+	if (data != &scp_ipidev)
+		return NOTIFY_DONE;
+	if (elliptic_ready_done)
+		return NOTIFY_DONE;
+	if (elliptic_setup())
+		return NOTIFY_DONE;
+
+	elliptic_ready_done = true;
+	return NOTIFY_OK;
+}
+
+static struct notifier_block elliptic_ipi_ready_nb = {
+	.notifier_call = elliptic_ipi_ready_cb,
+};
+
+static int __init elliptic_driver_init(void)
+{
+	if (!scp_ipidev.ipi_inited) {
+		pr_info("[ELUS] scp ipidev not ready, defer init\n");
+		if (mtk_ipi_dev_register_ready_notifier(&elliptic_ipi_ready_nb))
+			pr_err("[ELUS] register ready notifier failed\n");
+		return 0;
+	}
+
+	if (elliptic_setup())
+		return -ENODEV;
+
+	elliptic_ready_done = true;
+	return 0;
+}
+
 
 static void elliptic_driver_exit(void)
 {

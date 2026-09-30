@@ -3736,6 +3736,23 @@ bool vow_service_GetVowRecoverStatus(void)
  * SCP Recovery Register
  *****************************************************************************/
 #if IS_ENABLED(CONFIG_MTK_TINYSYS_SCP_SUPPORT)
+static bool vow_ipi_registered;
+
+static void vow_ipi_register_when_ready(void)
+{
+	if (vow_ipi_registered)
+		return;
+
+	if (!vow_check_scp_status()) {
+		VOWDRV_DEBUG("SCP is off, defer vow ipi register\n");
+		return;
+	}
+
+	vow_ipi_register(vow_ipi_rx_internal, vow_ipi_rceive_ack);
+	vow_ipi_registered = true;
+	VOWDRV_DEBUG("vow ipi registered\n");
+}
+
 static int vow_scp_recover_event(struct notifier_block *this,
 				 unsigned long event,
 				 void *ptr)
@@ -3757,6 +3774,7 @@ static int vow_scp_recover_event(struct notifier_block *this,
 			VOWDRV_DEBUG("SCP is Off, don't recover VOW\n");
 			return NOTIFY_DONE;
 		}
+		vow_ipi_register_when_ready();
 		if (vowserv.scp_recovering) {
 			vowserv.vow_recovering = false;
 			VOWDRV_DEBUG("fail: vow recover1\n");
@@ -4009,8 +4027,7 @@ static int __init VowDrv_mod_init(void)
 				 &dev_attr_vow_SetPatternInput);
 	if (unlikely(ret != 0))
 		return ret;
-	/* ipi register */
-	vow_ipi_register(vow_ipi_rx_internal, vow_ipi_rceive_ack);
+	vow_ipi_register_when_ready();
 
 	vow_service_Init();
 #if IS_ENABLED(CONFIG_MTK_TINYSYS_SCP_SUPPORT)

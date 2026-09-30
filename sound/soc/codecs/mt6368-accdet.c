@@ -3382,10 +3382,13 @@ static int accdet_probe(struct platform_device *pdev)
 	 * device node, when device_create is called
 	 */
 	accdet->accdet_class = class_create(ACCDET_DEVNAME);
-	if (!accdet->accdet_class) {
+	if (IS_ERR(accdet->accdet_class)) {
+		ret = (int)PTR_ERR(accdet->accdet_class);
 		dev_dbg(&pdev->dev,
 			"Error: Create class failed (%d)\n", ret);
-		ret = -1;
+		accdet->accdet_class = NULL;
+		unregister_chrdev_region(accdet->accdet_devno, 1);
+		goto err_chrdevregion;
 	}
 
 	/* setup timer */

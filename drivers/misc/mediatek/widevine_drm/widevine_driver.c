@@ -147,16 +147,18 @@ static int wv_probe(struct platform_device *pdev)
 	}
 
 	wv_class = class_create(WV_DEVNAME);
-	if (!wv_class) {
-		ret = -1;
-		WV_LOG(0, "class_create error\n");
+	if (IS_ERR(wv_class)) {
+		ret = (int)PTR_ERR(wv_class);
+		WV_LOG(0, "class_create error %d\n", ret);
+		wv_class = NULL;
 		goto out;
 	}
 
 	wv_device = device_create(wv_class, NULL, wv_devt, NULL, WV_DEVNAME);
-	if (!wv_device) {
-		ret = -1;
-		WV_LOG(0, "device_create error\n");
+	if (IS_ERR(wv_device)) {
+		ret = (int)PTR_ERR(wv_device);
+		WV_LOG(0, "device_create error %d\n", ret);
+		wv_device = NULL;
 		goto out;
 	}
 
@@ -168,6 +170,10 @@ out:
 	if (wv_cdev != NULL) {
 		cdev_del(wv_cdev);
 		wv_cdev = NULL;
+	}
+	if (!IS_ERR_OR_NULL(wv_class)) {
+		class_destroy(wv_class);
+		wv_class = NULL;
 	}
 	unregister_chrdev_region(wv_devt, 1);
 	return ret;
