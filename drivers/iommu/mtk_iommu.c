@@ -3106,10 +3106,6 @@ skip_smi:
 	if (ret)
 		goto out_link_remove;
 
-	ret = iommu_device_register(&data->iommu, &mtk_iommu_ops, dev);
-	if (ret)
-		goto out_sysfs_remove;
-
 	spin_lock_init(&data->tlb_lock);
 
 	if (MTK_IOMMU_HAS_FLAG(data->plat_data, SHARE_PGTABLE)) {
@@ -3120,6 +3116,10 @@ skip_smi:
 		list_add_tail(&data->list, data->plat_data->hw_list);
 		data->hw_list = data->plat_data->hw_list;
 	}
+
+	ret = iommu_device_register(&data->iommu, &mtk_iommu_ops, dev);
+	if (ret)
+		goto out_list_del_hw;
 
 	if (data->plat_data->iommu_type == MM_IOMMU &&
 	    !MTK_IOMMU_HAS_FLAG(data->plat_data, SMI_DEV_LINK_SKIP)) {
@@ -3177,6 +3177,8 @@ skip_smi:
 out_list_del:
 	list_del(&data->list);
 	iommu_device_unregister(&data->iommu);
+out_list_del_hw:
+	list_del(&data->list);
 out_sysfs_remove:
 	iommu_device_sysfs_remove(&data->iommu);
 out_link_remove:
