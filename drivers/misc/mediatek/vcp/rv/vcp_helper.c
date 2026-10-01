@@ -4,6 +4,7 @@
  */
 
 #include <linux/module.h>       /* needed by all modules */
+#include <linux/vseq.h>
 
 #if !IS_ENABLED(CONFIG_DEVICE_MODULES_MTK_SMI)
 #define mtk_smi_dbg_hang_detect(...) do { } while (0)
@@ -4018,7 +4019,7 @@ static void __exit vcp_exit(void)
 	platform_driver_unregister(&mtk_vcp_device);
 }
 
-device_initcall(vcp_init);
+vseq_device_initcall(vcp_init);
 module_exit(vcp_exit);
 
 MODULE_DESCRIPTION("MEDIATEK Module VCP driver");

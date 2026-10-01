@@ -4,6 +4,7 @@
 // Author: Owen Chen <owen.chen@mediatek.com>
 
 #include <linux/clk-provider.h>
+#include <linux/vseq.h>
 #include <linux/device.h>
 #include <linux/interrupt.h>
 #include <linux/platform_device.h>
@@ -587,7 +588,7 @@ static int __init pdchk_swcg_late_init(void)
 
 	return 0;
 }
-late_initcall(pdchk_swcg_late_init);
+vseq_late_initcall(pdchk_swcg_late_init);
 
 struct generic_pm_domain **pdchk_get_all_genpd(void)
 {
