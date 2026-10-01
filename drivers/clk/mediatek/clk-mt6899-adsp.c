@@ -8,8 +8,6 @@
 #include <linux/module.h>
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
-#include <linux/mfd/syscon.h>
-#include <linux/regmap.h>
 
 #include "clk-mtk.h"
 #include "clk-gate.h"
@@ -394,49 +392,6 @@ static int clk_mt6899_adsp_grp_probe(struct platform_device *pdev)
 
 	return r;
 }
-
-#define AUDSYS_AFE_SPM_CONTROL_REQ	0x60
-#define AUDSYS_AFE_SPM_CONTROL_ACK	0x64
-#define AUDSYS_AUDIO_TOP_CON0		0x0
-#define AUDSYS_AUDIO_TOP_CON1		0x4
-#define AUDSYS_AUDIO_TOP_CON2		0x8
-#define AUDSYS_AUDIO_TOP_CON3		0xc
-#define AUDSYS_AUDIO_TOP_CON4		0x10
-
-static int mt6899_audsys_26m_hold_init(void)
-{
-	struct regmap *regmap;
-	unsigned int req = 0, ack = 0;
-	unsigned int con0 = 0, con1 = 0, con2 = 0, con3 = 0, con4 = 0;
-	int ret;
-
-	regmap = syscon_regmap_lookup_by_compatible("mediatek,mt6899-audiosys");
-	if (IS_ERR(regmap)) {
-		pr_notice("audsys-26m-hold: regmap fail %ld\n", PTR_ERR(regmap));
-		return 0;
-	}
-
-	/* raw bank state before any write (evidence for the next comparison) */
-	regmap_read(regmap, AUDSYS_AUDIO_TOP_CON0, &con0);
-	regmap_read(regmap, AUDSYS_AUDIO_TOP_CON1, &con1);
-	regmap_read(regmap, AUDSYS_AUDIO_TOP_CON2, &con2);
-	regmap_read(regmap, AUDSYS_AUDIO_TOP_CON3, &con3);
-	regmap_read(regmap, AUDSYS_AUDIO_TOP_CON4, &con4);
-	pr_notice("audsys-26m-hold: raw CON0 0x%x CON1 0x%x CON2 0x%x CON3 0x%x CON4 0x%x\n",
-		  con0, con1, con2, con3, con4);
-
-	ret = regmap_update_bits(regmap, AUDSYS_AFE_SPM_CONTROL_REQ, BIT(0), BIT(0));
-	regmap_read(regmap, AUDSYS_AFE_SPM_CONTROL_REQ, &req);
-	regmap_read(regmap, AUDSYS_AFE_SPM_CONTROL_ACK, &ack);
-	pr_notice("audsys-26m-hold: set ret %d req 0x%x ack 0x%x\n", ret, req, ack);
-
-	ret = regmap_write(regmap, AUDSYS_AUDIO_TOP_CON3, 0x0);
-	regmap_read(regmap, AUDSYS_AUDIO_TOP_CON3, &con3);
-	pr_notice("audsys-26m-hold: CON3 write ret %d readback 0x%x\n", ret, con3);
-
-	return 0;
-}
-late_initcall(mt6899_audsys_26m_hold_init);
 
 static struct platform_driver clk_mt6899_adsp_drv = {
 	.probe = clk_mt6899_adsp_grp_probe,

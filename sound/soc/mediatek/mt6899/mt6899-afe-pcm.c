@@ -10261,6 +10261,8 @@ static const dai_register_cb dai_register_cbs[] = {
 	mt6899_dai_memif_register,
 };
 
+static struct mtk_base_afe *mt6899_afe_con3_owner;
+
 static int mt6899_afe_pcm_dev_probe(struct platform_device *pdev)
 {
 	int ret, i;
@@ -10510,6 +10512,7 @@ err_find_pmic:
 #if IS_ENABLED(CONFIG_MTK_ULTRASND_PROXIMITY) && !defined(SKIP_SB_ULTRA)
 	ultra_set_dsp_afe(afe);
 #endif
+	mt6899_afe_con3_owner = afe;
 	return 0;
 
 err_pm_disable:
@@ -10520,6 +10523,8 @@ err_pm_disable:
 static void mt6899_afe_pcm_dev_remove(struct platform_device *pdev)
 {
 	struct mtk_base_afe *afe = platform_get_drvdata(pdev);
+
+	mt6899_afe_con3_owner = NULL;
 
 	pm_runtime_disable(&pdev->dev);
 
@@ -10557,6 +10562,52 @@ static struct platform_driver mt6899_afe_pcm_driver = {
 	.probe = mt6899_afe_pcm_dev_probe,
 	.remove = mt6899_afe_pcm_dev_remove,
 };
+
+static int mt6899_afe_con3_freerun_late_init(void)
+{
+	struct mtk_base_afe *afe = mt6899_afe_con3_owner;
+	unsigned int con3 = 0, con4 = 0;
+	int ret;
+
+	if (!afe || !afe->regmap) {
+		pr_notice("audsys-freerun: afe/regmap not ready, skip\n");
+		return 0;
+	}
+
+	regmap_read(afe->regmap, AUDIO_TOP_CON3, &con3);
+	pr_notice("audsys-freerun: pre CON3 0x%x\n", con3);
+	if (con3 == 0) {
+		pr_notice("audsys-freerun: CON3 already free-run\n");
+		return 0;
+	}
+
+	ret = mt6899_afe_enable_clock(afe);
+	pr_notice("audsys-freerun: enable_clock ret %d\n", ret);
+	if (!ret) {
+		regmap_update_bits(afe->regmap, AFE_SPM_CONTROL_REQ, 0x1, 0x1);
+		/* IPM2.0: clear CON4 first so the ASRC sources get their clocks */
+		regmap_write(afe->regmap, AUDIO_TOP_CON4, 0x0);
+		/* "Add to be on for free run" -- same order as runtime_resume */
+		regmap_write(afe->regmap, AUDIO_TOP_CON0, 0x0);
+		regmap_write(afe->regmap, AUDIO_TOP_CON1, 0x0);
+		regmap_write(afe->regmap, AUDIO_TOP_CON2, 0x0);
+#if !defined(IS_FPGA_EARLY_PORTING)
+		/* Can't set AUDIO_TOP_CON3 to be 0x0, it will hang in FPGA env */
+		regmap_write(afe->regmap, AUDIO_TOP_CON3, 0x0);
+#endif
+	}
+
+	regmap_write(afe->regmap, AUDIO_TOP_CON4, 0x3fff);
+	regmap_update_bits(afe->regmap, AFE_SPM_CONTROL_REQ, 0x1, 0x0);
+	mt6899_afe_disable_clock(afe);
+
+	regmap_read(afe->regmap, AUDIO_TOP_CON3, &con3);
+	regmap_read(afe->regmap, AUDIO_TOP_CON4, &con4);
+	pr_notice("audsys-freerun: post CON3 0x%x CON4 0x%x\n", con3, con4);
+
+	return 0;
+}
+late_initcall(mt6899_afe_con3_freerun_late_init);
 
 module_platform_driver(mt6899_afe_pcm_driver);
 
