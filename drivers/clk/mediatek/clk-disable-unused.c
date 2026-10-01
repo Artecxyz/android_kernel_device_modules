@@ -26,6 +26,9 @@ static int disable_unused_probe(struct platform_device *pdev)
 	int clk_con, i = 0;
 	int pp1, en1, pp2, en2;
 	int retval = 0;
+	u32 node_reg = ~0;
+
+	of_property_read_u32(pdev->dev.of_node, "reg", &node_reg);
 
 	clk_con = of_count_phandle_with_args(pdev->dev.of_node, "clocks",
 			"#clock-cells");
@@ -49,6 +52,13 @@ static int disable_unused_probe(struct platform_device *pdev)
 				pr_notice("get clk [%d] fail, ret=%d, clk_con=%d\n",
 						i,  (int)ret, clk_con);
 		} else {
+			if (node_reg == 0x8f && i >= 44) {
+				pr_notice("ddu-skip %s [%d] %s\n",
+					  dev_name(&pdev->dev), i,
+					  __clk_get_name(clk));
+				clk_put(clk);
+				continue;
+			}
 #if DUMP_UNUSED_CLKS
 			/* enable parent clk first because of clk dependency */
 			if (i == 44)

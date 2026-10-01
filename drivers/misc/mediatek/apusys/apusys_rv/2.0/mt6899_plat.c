@@ -377,6 +377,14 @@ static int mt6899_apu_power_on(struct mtk_apu *apu)
 
 	/* to force apu top power on synchronously */
 	ret = pm_runtime_get_sync(apu->power_dev);
+	if (ret == -EACCES) {
+		dev_info(apu->dev,
+			 "%s: power_dev disabled. Enable and retry\n",
+			 __func__);
+		pm_runtime_enable(apu->power_dev);
+		pm_runtime_put_sync(apu->power_dev);
+		ret = pm_runtime_get_sync(apu->power_dev);
+	}
 
 	/* set_apu_pm_status - power on */
 	mtk_iommu_update_pm_status(1, 0, true);

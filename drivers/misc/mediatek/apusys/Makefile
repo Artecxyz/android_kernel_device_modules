@@ -22,6 +22,8 @@ APUSYS_VERSION_MNOC = 1.5
 APUSYS_VERSION_VPU = 4.5
 APUSYS_VERSION_REVISER = 2.0
 
+obj-$(CONFIG_MTK_APUSYS_SUPPORT) += power/
+
 # target object
 obj-$(CONFIG_MTK_APUSYS_SUPPORT) += apusys.o
 
@@ -212,7 +214,6 @@ apusys-objs += power/2.5/common/apu-tag.o
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/apusys/power/2.5/inc/
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/apusys/power/3.0/inc/
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/apusys/power/3.0/inc/platform/
-obj-$(CONFIG_MTK_APUSYS_SUPPORT) += power/
 
 # apusys power budget
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/pbm/
