@@ -7,6 +7,7 @@
 
 /* #define DEBUG */
 #include <linux/module.h>
+#include <linux/vseq.h>
 #include <linux/kernel.h>
 #include <linux/version.h>
 /*  includes the file structure, that is, file open read close */
@@ -832,5 +833,5 @@ MODULE_AUTHOR("Elliptic Labs");
 MODULE_DESCRIPTION("Providing Interface to UPS data");
 MODULE_LICENSE("GPL");
 
-module_init(elliptic_driver_init);
+vseq_module_init(elliptic_driver_init);
 module_exit(elliptic_driver_exit);

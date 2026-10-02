@@ -5,6 +5,7 @@
 
 /* system includes */
 #include <linux/atomic.h>
+#include <linux/vseq.h>
 #include <linux/bitops.h>
 #include <linux/clk.h>
 #include <linux/cpu.h>
@@ -605,7 +606,7 @@ static void __exit platform_cm_mgr_exit(void)
 	pr_info("%s(%d): platform-cm_mgr Exit.\n", __func__, __LINE__);
 }
 
-subsys_initcall(platform_cm_mgr_init);
+vseq_subsys_initcall(platform_cm_mgr_init);
 module_exit(platform_cm_mgr_exit);
 
 MODULE_SOFTDEP("pre: thermal_interface.ko");

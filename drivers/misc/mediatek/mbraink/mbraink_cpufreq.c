@@ -4,6 +4,7 @@
  */
 
 #include <linux/pm_qos.h>
+#include <linux/vseq.h>
 #include <linux/workqueue.h>
 #include <linux/hashtable.h>
 #include <linux/slab.h>

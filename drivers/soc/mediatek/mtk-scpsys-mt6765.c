@@ -5,6 +5,7 @@
  */
 
 #include <linux/clk.h>
+#include <linux/vseq.h>
 #include <linux/of.h>
 #include <linux/init.h>
 #include <linux/io.h>
@@ -297,8 +298,8 @@ static int __init mt6765_scpsys_drv_init(void)
 {
 	return platform_driver_register(&mt6765_scpsys_drv);
 }
-subsys_initcall(mt6765_scpsys_drv_init);
+vseq_subsys_initcall(mt6765_scpsys_drv_init);
 #else
-module_platform_driver(mt6765_scpsys_drv);
+vseq_module_platform_driver(mt6765_scpsys_drv);
 #endif
 MODULE_LICENSE("GPL");

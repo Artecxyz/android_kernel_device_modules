@@ -4,6 +4,7 @@
  */
 
 #include <linux/cpu.h>
+#include <linux/vseq.h>
 #include <linux/fs.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
@@ -89,7 +90,7 @@ void __exit swpm_cpu_v6899_dbg_exit(void)
 	swpm_cpu_v6899_exit();
 }
 
-late_initcall_sync(swpm_cpu_v6899_dbg_init);
+vseq_late_initcall_sync(swpm_cpu_v6899_dbg_init);
 module_exit(swpm_cpu_v6899_dbg_exit);
 
 MODULE_LICENSE("GPL");

@@ -3,6 +3,7 @@
  * Copyright (C) 2021 MediaTek Inc.
  */
 #include <net/genetlink.h>
+#include <linux/vseq.h>
 #include <linux/kobject.h>
 #include <linux/netlink.h>
 #include <linux/socket.h>
@@ -275,7 +276,7 @@ int __init eara_thrm_pre_init(void)
 	return 0;
 }
 
-late_initcall(eara_thrm_pre_init);
+vseq_late_initcall(eara_thrm_pre_init);
 module_exit(eara_thrm_pre_exit);
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("MediaTek Frame Rate Smoother");

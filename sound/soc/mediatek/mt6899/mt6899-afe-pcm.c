@@ -7,6 +7,7 @@
  */
 
 #include <linux/delay.h>
+#include <linux/vseq.h>
 #include <linux/dma-mapping.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -10607,9 +10608,9 @@ static int mt6899_afe_con3_freerun_late_init(void)
 
 	return 0;
 }
-late_initcall(mt6899_afe_con3_freerun_late_init);
+vseq_late_initcall(mt6899_afe_con3_freerun_late_init);
 
-module_platform_driver(mt6899_afe_pcm_driver);
+vseq_module_platform_driver(mt6899_afe_pcm_driver);
 
 MODULE_DESCRIPTION("Mediatek ALSA SoC AFE platform driver for 6899");
 MODULE_AUTHOR("Shane Chien <shane.chien@mediatek.com>");
