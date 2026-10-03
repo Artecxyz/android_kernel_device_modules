@@ -32,6 +32,8 @@ ufs-mediatek-mod-$(CONFIG_UFSTW)                += ufstw.o
 ufs-mediatek-mod-$(CONFIG_UFSHID)               += ufshid.o
 ufs-mediatek-mod-$(CONFIG_UFSRINGBUF)           += ufsringbuf.o
 
+ufs-mediatek-mod-y += ufs-xiaomi.o
+
 # UFS KO with iSE enabled
 ccflags-y += -I$(srctree)/drivers/ufs/
 ccflags-y += -I$(srctree)/drivers/ufs/core/
