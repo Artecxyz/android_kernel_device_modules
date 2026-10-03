@@ -20,6 +20,10 @@
 #include <linux/kernfs.h>
 #include <linux/workqueue.h>
 #include <linux/power_supply.h>
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wignored-qualifiers"
+#include "../../power/supply/mtk_charger.h"
+#pragma clang diagnostic pop
 #include <base.h>
 
 #include <thermal_core.h>
@@ -350,6 +354,7 @@ thermal_sconfig_store(struct device *dev,
 	val = simple_strtol(buf, NULL, 10);
 
 	atomic_set(&switch_mode, val);
+	usb_set_property(USB_PROP_SCENE, val);
 
 	return len;
 }
@@ -491,6 +496,7 @@ thermal_board_sensor_temp_store(struct device *dev,
 
 	snprintf(board_sensor_temp, BOARD__BUFFER_SIZE, buf);
 	val = simple_strtol(buf, NULL, 10);
+	usb_set_property(USB_PROP_BOARD_TEMP, val);
 
 	return len;
 }
@@ -626,6 +632,7 @@ thermal_charger_temp_store(struct device *dev,
 	val = simple_strtol(buf, NULL, 10);
 
 	atomic_set(&charger_mode, val);
+	usb_set_property(USB_PROP_SIC_MODE, val);
 
 	return len;
 }
