@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0
+config HWID
+	tristate "Xiaomi HwId Module Driver"
+	default n
+	help
+	  HwId Module driver for mi driver acquire some hwid build info,
+	  which is only used for xiaomi corporation internally.
+	  Xiaomi HWID driver for rodin.
