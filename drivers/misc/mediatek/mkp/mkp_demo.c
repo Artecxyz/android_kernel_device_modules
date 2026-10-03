@@ -352,6 +352,8 @@ static void probe_android_rvh_set_module_permit_before_init(void *ignore,
 		return;
 	}
 	if (mod != THIS_MODULE && policy_ctrl[MKP_POLICY_DRV] != 0) {
+		if (mod->rodin_66)
+			return;
 		if (drv_skip((char *)mod->name))
 			return;
 		module_enable_ro(mod, false, MKP_POLICY_DRV);
