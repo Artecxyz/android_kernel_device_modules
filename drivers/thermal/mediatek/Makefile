@@ -42,3 +42,6 @@ obj-$(CONFIG_MTK_VTSKIN_THERMAL)	+= vtskin_temp.o
 obj-$(CONFIG_MTK_WIFI_THERMAL) += wifi_cooling.o
 
 obj-$(CONFIG_MTK_FAN_THERMAL) += fan_cooling.o
+
+ccflags-$(CONFIG_MTK_CPU_ISOLATE_THERMAL) += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/sched/core_ctl
+obj-$(CONFIG_MTK_CPU_ISOLATE_THERMAL) += cpu_isolate_cooling.o
