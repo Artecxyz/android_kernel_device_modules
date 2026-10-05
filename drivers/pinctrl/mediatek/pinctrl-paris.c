@@ -188,6 +188,18 @@ static int mtk_pinconf_get(struct pinctrl_dev *pctldev,
 			break;
 		err = hw->soc->adv_drive_get(hw, desc, &ret);
 		break;
+	case PIN_CONFIG_LEVEL:
+		err = mtk_hw_get_value(hw, desc, PINCTRL_PIN_REG_DIR, &ret);
+		if (err)
+			break;
+
+		if (!ret) {
+			err = -EINVAL;
+			break;
+		}
+
+		err = mtk_hw_get_value(hw, desc, PINCTRL_PIN_REG_DO, &ret);
+		break;
 	default:
 		err = -ENOTSUPP;
 	}
@@ -291,6 +303,14 @@ static int mtk_pinconf_set(struct pinctrl_dev *pctldev, unsigned int pin,
 		if (!hw->soc->adv_drive_set)
 			break;
 		err = hw->soc->adv_drive_set(hw, desc, arg);
+		break;
+	case PIN_CONFIG_LEVEL:
+		err = mtk_hw_set_value(hw, desc, PINCTRL_PIN_REG_DO, arg);
+		if (err)
+			break;
+
+		err = mtk_hw_set_value(hw, desc, PINCTRL_PIN_REG_DIR,
+				       MTK_OUTPUT);
 		break;
 	default:
 		err = -ENOTSUPP;
@@ -1295,6 +1315,18 @@ static int mt63xx_pinconf_get(struct pinctrl_dev *pctldev,
 	case PIN_CONFIG_DRIVE_STRENGTH:
 		err = mt63xx_hw_get_value(hw, pin, PINCTRL_PIN_REG_DRV, &ret);
 		break;
+	case PIN_CONFIG_LEVEL:
+		err = mt63xx_hw_get_value(hw, pin, PINCTRL_PIN_REG_DIR, &ret);
+		if (err)
+			goto out;
+
+		if (!ret) {
+			err = -EINVAL;
+			goto out;
+		}
+
+		err = mt63xx_hw_get_value(hw, pin, PINCTRL_PIN_REG_DO, &ret);
+		break;
 	default:
 		err = -EOPNOTSUPP;
 	}
@@ -1361,6 +1393,14 @@ static int mt63xx_pinconf_set(struct pinctrl_dev *pctldev, unsigned int pin,
 		break;
 	case PIN_CONFIG_DRIVE_STRENGTH:
 		err = mt63xx_hw_set_value(hw, pin, PINCTRL_PIN_REG_DRV, arg);
+		break;
+	case PIN_CONFIG_LEVEL:
+		err = mt63xx_hw_set_value(hw, pin, PINCTRL_PIN_REG_DO, arg);
+		if (err)
+			goto err;
+
+		err = mt63xx_hw_set_value(hw, pin, PINCTRL_PIN_REG_DIR,
+				       MTK_OUTPUT);
 		break;
 	default:
 		err = -EOPNOTSUPP;
