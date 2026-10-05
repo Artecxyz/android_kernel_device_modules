@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0
+
+$(info "Welcome to MiTee...")
+ccflags-y += -I$(src)/tee
+ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/trusted_mem/
+obj-$(CONFIG_MITEE_SUPPORT) += mitee.o
+mitee-y :=	\
+	core.o \
+	call.o \
+	rpc.o \
+	supp.o \
+	ffa_abi.o \
+	device.o \
+	bench.o \
+	mitee_task.o \
+	mitee_memlog.o \
+	mitee_smc_notify.o \
+	dynamic_mem.o \
+	tee/tee_core.o \
+	tee/tee_shm.o \
+	tee/tee_shm_pool.o
