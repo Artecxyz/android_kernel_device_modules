@@ -26,6 +26,9 @@
 #define IC_CODE_OFFSET                          (16)
 #define FTS_MAX_COMPATIBLE_TYPE                  4
 
+#define CSV_SUPPORT                              1
+#define TXT_SUPPORT                              1
+
 /*****************************************************************************
 * enumerations, structures and unions
 *****************************************************************************/
