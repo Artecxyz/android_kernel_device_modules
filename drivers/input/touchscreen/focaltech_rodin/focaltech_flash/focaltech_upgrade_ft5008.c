@@ -1,33 +1,5 @@
-/*
- *
- * FocalTech fts TouchScreen driver.
- *
- * Copyright (c) 2012-2022, Focaltech Ltd. All rights reserved.
- *
- * This software is licensed under the terms of the GNU General Public
- * License version 2, as published by the Free Software Foundation, and
- * may be copied, distributed, and modified under those terms.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- */
+// SPDX-License-Identifier: GPL-2.0
 
-/*****************************************************************************
-*
-* File Name: focaltech_upgrade_ft5572.c
-*
-* Author: Focaltech Driver Team
-*
-* Created: 2022-10-09
-*
-* Abstract:
-*
-* Reference:
-*
-*****************************************************************************/
 /*****************************************************************************
 * 1.Included header files
 *****************************************************************************/
@@ -38,28 +10,17 @@
 *****************************************************************************/
 #define FTS_DELAY_ERASE_PAGE            6
 #define FTS_SIZE_PAGE                   256
-#define FTS_FLASH_PACKET_SIZE           1024//max 2048
+#define FTS_FLASH_PACKET_SIZE           1024
 
-
-/*****************************************************************************
-* Static function prototypes
-*****************************************************************************/
-/************************************************************************
-* Name: fts_ft5572_crc16_calc_host
-* Brief:
-* Input:
-* Output:
-* Return: return ecc
-***********************************************************************/
-static u16 fts_ft5572_crc16_calc_host(u8 *pbuf, u32 length)
+static u16 fts_ft5008_crc16_calc_host(u8 *pbuf, u32 length)
 {
     u16 ecc = 0;
     u32 i = 0;
     u32 j = 0;
 
-    for ( i = 0; i < length; i += 2 ) {
+    for (i = 0; i < length; i += 2) {
         ecc ^= ((pbuf[i] << 8) | (pbuf[i + 1]));
-        for (j = 0; j < 16; j ++) {
+        for (j = 0; j < 16; j++) {
             if (ecc & 0x01)
                 ecc = (u16)((ecc >> 1) ^ AL2_FCS_COEF);
             else
@@ -70,17 +31,7 @@ static u16 fts_ft5572_crc16_calc_host(u8 *pbuf, u32 length)
     return ecc;
 }
 
-/************************************************************************
- * Name: fts_ft5572_flash_write_buf
- * Brief: write buf data to flash address
- * Input: saddr - start address data write to flash
- *        buf - data buffer
- *        len - data length
- *        delay - delay after write
- * Output:
- * Return: return data ecc of host if success, otherwise return error code
- ***********************************************************************/
-static int fts_ft5572_flash_write_buf(u32 saddr, u8 *buf, u32 len, u32 delay)
+static int fts_ft5008_flash_write_buf(u32 saddr, u8 *buf, u32 len, u32 delay)
 {
     int ret = 0;
     u32 i = 0;
@@ -99,7 +50,7 @@ static int fts_ft5572_flash_write_buf(u32 saddr, u8 *buf, u32 len, u32 delay)
     u16 wr_ok = 0;
     u32 flash_packet_size = FTS_FLASH_PACKET_SIZE;
 
-    FTS_INFO( "**********write data to flash**********");
+    FTS_INFO("**********write data to flash**********");
     if (!buf || !len || (len > FTS_MAX_LEN_FILE)) {
         FTS_ERROR("buf/len(%d) is invalid", len);
         return -EINVAL;
@@ -159,7 +110,7 @@ static int fts_ft5572_flash_write_buf(u32 saddr, u8 *buf, u32 len, u32 delay)
         wr_ok = FTS_CMD_FLASH_STATUS_WRITE_OK + addr / packet_len;
         for (j = 0; j < FTS_RETRIES_WRITE; j++) {
             cmd = FTS_CMD_FLASH_STATUS;
-            ret = fts_read(&cmd , 1, val, FTS_CMD_FLASH_STATUS_LEN);
+            ret = fts_read(&cmd, 1, val, FTS_CMD_FLASH_STATUS_LEN);
             read_status = (((u16)val[0]) << 8) + val[1];
             /*  FTS_INFO("%x %x", wr_ok, read_status); */
             if (wr_ok == read_status) {
@@ -169,7 +120,7 @@ static int fts_ft5572_flash_write_buf(u32 saddr, u8 *buf, u32 len, u32 delay)
         }
     }
 
-    ecc_in_host = (int)fts_ft5572_crc16_calc_host(buf, len);
+    ecc_in_host = (int)fts_ft5008_crc16_calc_host(buf, len);
     return ecc_in_host;
 }
 
@@ -221,15 +172,7 @@ static void fts_spidebug_recovery(void)
     mdelay(100);
 }
 
-
-/************************************************************************
-* Name: fts_ft5572_upgrade
-* Brief:
-* Input:
-* Output:
-* Return: return 0 if success, otherwise return error code
-***********************************************************************/
-static int fts_ft5572_upgrade(u8 *buf, u32 len)
+static int fts_ft5008_upgrade(u8 *buf, u32 len)
 {
     int ret = 0;
     u32 start_addr = 0;
@@ -276,17 +219,17 @@ static int fts_ft5572_upgrade(u8 *buf, u32 len)
     }
 
     /* write app */
-    start_addr = upgrade_func_ft5572.appoff;
+    start_addr = upgrade_func_ft5008.appoff;
     delay = (FTS_FLASH_PACKET_SIZE / FTS_SIZE_PAGE) * 2;
-    ecc_in_host = fts_ft5572_flash_write_buf(start_addr, buf, len, delay);
-    if (ecc_in_host < 0 ) {
+    ecc_in_host = fts_ft5008_flash_write_buf(start_addr, buf, len, delay);
+    if (ecc_in_host < 0) {
         FTS_ERROR("flash write fail");
         goto fw_reset;
     }
 
     /* ecc */
     ecc_in_tp = fts_fwupg_ecc_cal(start_addr, len);
-    if (ecc_in_tp < 0 ) {
+    if (ecc_in_tp < 0) {
         FTS_ERROR("ecc read fail");
         goto fw_reset;
     }
@@ -312,61 +255,29 @@ fw_reset:
     return -EIO;
 }
 
-
-int fts_read_lockdown_info(u8 *buf)
-{
-	u32 lockdown_addr = 0x1F800;
-	int ret = 0;
-	u8 lockdown_info[0x20] = {0};
-	int i = 0;
-	int count = 0;
-	
-	fts_flash_read(lockdown_addr, lockdown_info, sizeof(lockdown_info));
-	if (ret < 0) {
-    	FTS_ERROR("fail to get vendor id from tp");
-    	return ret;
-	}
-
-	for(i = 0; i < 8; i++) {
-		count += sprintf(buf + count, " %02x ", lockdown_info[i]);
-	}
-
-	FTS_INFO("read lockdown info: %s\n", lockdown_info);
-	FTS_INFO("read lockdown info: %s\n", buf);
-	//memcpy(buf, lockdown_info, sizeof(lockdown_info));
-
-	return 0;
-}
-
 int fts_read_lockdown_info_proc(u8 *buf)
 {
-	u32 lockdown_addr = 0x1F800;
-	int ret = 0;
-	u8 lockdown_info[0x20] = {0};
-	int i = 0;
-	int count = 0;
+    u32 lockdown_addr = 0x1F800;
+    int ret = 0;
+    u8 lockdown_info[8] = {0};
 
-	ret = fts_flash_read(lockdown_addr, lockdown_info, sizeof(lockdown_info));
-	if (ret < 0) {
-		FTS_ERROR("fail to get vendor id from tp");
-		return ret;
-	}
+    ret = fts_flash_read(lockdown_addr, lockdown_info, sizeof(lockdown_info));
+    if (ret < 0) {
+        FTS_ERROR("fail to get vendor id from tp");
+        return ret;
+    }
 
-	for(i = 0; i < 8; i++) {
-		count += sprintf(buf + count, "%c", lockdown_info[i]);
-	}
-	/*memcpy(buf, lockdown_info, sizeof(lockdown_info));*/
-	FTS_INFO("read lockdown info: %s\n", buf);
-	return 0;
+    memcpy(buf, lockdown_info, sizeof(lockdown_info));
+    return 0;
 }
 
-struct upgrade_func upgrade_func_ft5572 = {
-    .ctype = {0x93},
+struct upgrade_func upgrade_func_ft5008 = {
+    .ctype = {0x90, 0x92},
     .fwveroff = 0x010E,
     .fwcfgoff = 0x1F80,
     .appoff = 0x0000,
-    .upgspec_version = UPGRADE_SPEC_V_1_1,
+    .upgspec_version = UPGRADE_SPEC_V_1_0,
     .pramboot_supported = false,
-    .hid_supported = false,
-    .upgrade = fts_ft5572_upgrade,
+    .hid_supported = true,
+    .upgrade = fts_ft5008_upgrade,
 };

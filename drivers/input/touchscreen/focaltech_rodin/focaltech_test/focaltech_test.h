@@ -135,7 +135,6 @@ Test Status
 #define FACTORY_REG_OPEN_TEST_EN                0xA0
 #define FACTORY_REG_RAWDATA_TARGET              0xCA
 
-
 /* mc_sc */
 #define FACTORY_REG_FRE_LIST                    0x0A
 #define FACTORY_REG_DATA_TYPE                   0x5B
@@ -646,7 +645,13 @@ enum csv_itemcode_sc {
 /*****************************************************************************
 * Global variable or extern global variabls/functions
 *****************************************************************************/
-extern struct test_funcs test_func_ft5572;
+extern struct test_funcs test_func_ft5672;
+bool compare_data_new(struct fts_test_fail_buf *out, int *data,
+                      int min, int max, int min_vk, int max_vk, bool key);
+bool compare_array_new(struct fts_test_fail_buf *out, int *data,
+                       int *min, int *max, bool key);
+int fts_test_write_command(u8 cmd);
+int fts_test_main_init(void);
 
 /*extern struct fts_test *fts_ftest;*/
 

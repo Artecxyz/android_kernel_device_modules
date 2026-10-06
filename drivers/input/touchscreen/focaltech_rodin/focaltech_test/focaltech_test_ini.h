@@ -160,8 +160,10 @@ struct mc_sc_testitem {
     u32 panel_differ_test           : 1;
     u32 noise_test                  : 1;
     u32 spi_test                    : 1;
-    u32 auxiliary_freq_noise_test   : 1;
     u32 rst_test                    : 1;
+    u32 rawshift_test               : 1;
+    u32 auxiliary_freq_noise_test   : 1;
+    u32 jump_freq_noise_test        : 1;
 };
 
 struct mc_sc_threshold_b {
@@ -246,6 +248,37 @@ struct mc_sc_threshold_b {
     int auxiliary_fre_noise_test_fre5;
     int auxiliary_fre_noise_test_fre5_threshold;
 
+    int jump_fre_noise_scan_mode;
+    int jump_fre_noise_framenum;
+    int jump_fre_noise_test_fre0;
+    int jump_fre_noise_test_fre1;
+    int jump_fre_noise_test_fre2;
+    int jump_fre_noise_test_fre3;
+    int jump_fre_noise_test_fre4;
+    int jump_fre_noise_test_fre5;
+    int jump_fre_noise_test_fre01_threshold;
+    int jump_fre_noise_test_fre02_threshold;
+    int jump_fre_noise_test_fre03_threshold;
+    int jump_fre_noise_test_fre04_threshold;
+    int jump_fre_noise_test_fre05_threshold;
+    int jump_fre_noise_test_fre12_threshold;
+    int jump_fre_noise_test_fre13_threshold;
+    int jump_fre_noise_test_fre14_threshold;
+    int jump_fre_noise_test_fre15_threshold;
+    int jump_fre_noise_test_fre23_threshold;
+    int jump_fre_noise_test_fre24_threshold;
+    int jump_fre_noise_test_fre25_threshold;
+    int jump_fre_noise_test_fre34_threshold;
+    int jump_fre_noise_test_fre35_threshold;
+    int jump_fre_noise_test_fre45_threshold;
+    int rawshift_fre;
+    int rawshift_fre_frames;          /* +0x180 */
+    int rawshift_fre_threshold;       /* +0x184 */
+    int rawshift_fre_freq[6];         /* +0x188..0x19c */
+    int rawshift_pic;                 /* +0x1a0 ini: RawShift_PIC */
+    int rawshift_pic_frames;          /* +0x1a4 */
+    int rawshift_pic_threshold;       /* +0x1a8 */
+    int reserved_thr_1ac;             /* +0x1ac */
 };
 
 struct mc_sc_threshold {
@@ -368,6 +401,36 @@ struct fts_test_node {
     int key_num;
 };
 
+#define FTS_TEST_FAIL_NODE_MAX		1500
+
+struct fts_test_fail_node {
+	int	tx;	/* +0x00 */
+	int	rx;	/* +0x04 */
+	int	val;	/* +0x08 */
+	int	min;	/* +0x0c */
+	int	max;	/* +0x10 */
+};
+
+struct fts_test_fail_buf {
+	int	fail_num;				/* +0x00 */
+	struct fts_test_fail_node node[FTS_TEST_FAIL_NODE_MAX];	/* +0x04, sizeof=30004 */
+};
+
+#define FTS_TEST_FAILBUF_N		40
+#define FTS_TEST_OFF_IC		0xf0
+#define FTS_TEST_OFF_FUNC		0x3c8
+#define FTS_TEST_OFF_TESTDATA	0x3d8
+#define FTS_TEST_OFF_TESTRESULT	0xbe0
+#define FTS_TEST_OFF_INI		0xc0c
+#define FTS_TEST_OFF_ICNAME		0x1130
+#define FTS_TEST_OFF_LOCKDOWN	0x1158
+#define FTS_TEST_OFF_FAILFLAG	0x12bc
+#define FTS_TEST_OFF_FAILBUF	0x12c0
+#define FTS_TEST_OFF_WHITE		0x127a34
+#define FTS_TEST_OFF_BLACK		0x12d7f4
+#define FTS_TEST_OFF_DIFFER	0x1335b4
+#define FTS_TEST_SIZE		0x139378
+
 struct fts_test {
     struct fts_ts_data *ts_data;
     struct fts_test_node node;
@@ -381,43 +444,117 @@ struct fts_test {
     u8 normalize;
     u8 fre_num;
     int test_num;
-    int *item1_data;
-    int *item2_data;
-    int *item3_data;
-    int *item4_data;
-    int *item5_data;
-    int *item6_data;
-    int *item7_data;
-    int *buffer;
-    int buffer_length;
+    int *item1_data;                  /* 0x40 */
+    int *item2_data;                  /* 0x48 */
+    int *item3_data;                  /* 0x50 */
+    int *item4_data;                  /* 0x58 */
+    int *item5_data;                  /* 0x60 */
+    int *item6_data;                  /* 0x68 */
+    int *item7_data;                  /* 0x70 */
+    int *rawshift_fre_data;
+    u8 reserved_80[8];                /* 0x80..0x87 */
+    int *item8_data;
+    int *node_valid_sc;               /* 0x90 */
+    int basic_thr_count;              /* 0x98 */
+    u8 reserved_9c[4];                /* 0x9c..0x9f */
     int *node_valid;
-    int *node_valid_sc;
-    int basic_thr_count;
-    int csv_item_cnt;
-    int csv_item_scb;
-    int csv_item_sraw;
-    int csv_item_af_noise;
-    int code1;
-    int code2;
-    int offset;
-    int null_noise_max;
+    u8 reserved_a8[0x18];             /* 0xa8..0xbf */
+    int csv_item_cnt;                 /* 0xc0 */
+    int csv_item_sraw;                /* 0xc4 */
+    int csv_item_scb;                 /* 0xc8 */
+    u32 data_valid_mask;
+    u32 rawshift_result_mask;
+    int csv_item_af_noise;            /* 0xd4 */
+    u8 reserved_d8[0x10];             /* 0xd8..0xe7 */
+    int null_noise_value;
+    u8 reserved_ec[4];                /* 0xec..0xef */
     union {
         struct incell_test incell;
         struct mc_sc_test mc_sc;
         struct sc_test sc;
-    } ic;
+    } ic;                             /* 0xf0 */
 
-    struct test_funcs *func;
-    struct fts_test_data testdata;
-    char *testresult;
-    int testresult_len;
-    char *csv_data_buffer;
-    int result;
-#if defined(TEST_SAVE_FAIL_RESULT) && TEST_SAVE_FAIL_RESULT
-    struct timeval tv;
-#endif
+    struct test_funcs *func;          /* 0x3c8 */
+    u8 reserved_3d0[8];               /* 0x3d0 */
+    struct fts_test_data testdata;    /* 0x3d8 (0x808) */
+    char *testresult;                 /* 0xbe0 */
+    int testresult_len;               /* 0xbe8 */
+    char *csv_data_buffer;            /* 0xbf0 */
+    int result;                       /* 0xbf8 */
+    int rawshift_pic_code;            /* 0xbfc 2=PASS 3=NG */
+    int rawshift_pic_black_result;    /* 0xc00 */
+    int rawshift_pic_white_result;    /* 0xc04 */
+    int rawshift_fre_result;          /* 0xc08 */
+    u8 reserved_c0c[0x524];
+    char ic_name[MAX_IC_NAME_LEN];
+    u8 reserved_1150[8];              /* 0x1150 */
+    u8 lockdown_info[8];
+    int rawdata_max;                  /* 0x1160 seg2 save_data RawDataRecord */
+    int rawdata_min;                  /* 0x1164 */
+    u8 reserved_1168[0x30];           /* 0x1168..0x1197 */
+    int panel_differ_max;             /* 0x1198 */
+    int panel_differ_min;             /* 0x119c */
+    int *buffer;
+    int buffer_length;                /* 0x11a8 */
+    int code1;                        /* 0x11ac */
+    int code2;                        /* 0x11b0 */
+    int offset;                       /* 0x11b4 */
+    int null_noise_max;               /* 0x11b8 */
+    u8 reserved_11bc[0xa0];           /* 0x11bc..0x125b */
+    int rawshift_fre_max[6];          /* 0x125c */
+    int rawshift_fre_min[6];          /* 0x1274 */
+    int rawshift_raw_max;             /* 0x128c */
+    int rawshift_raw_min;             /* 0x1290 */
+    int rawshift_raw_max2;            /* 0x1294 */
+    int rawshift_raw_min2;            /* 0x1298 */
+    int rawshift_differ_max;          /* 0x129c */
+    int rawshift_differ_min;          /* 0x12a0 */
+    int rawshift_black_max;           /* 0x12a4 */
+    int rawshift_black_min;           /* 0x12a8 */
+    int rawshift_white_max;           /* 0x12ac */
+    int rawshift_white_min;           /* 0x12b0 */
+    int rawshift_pic_differ_max;      /* 0x12b4 */
+    int rawshift_pic_differ_min;      /* 0x12b8 */
+    int item_fail_flag;
+    struct fts_test_fail_buf fail_buf[FTS_TEST_FAILBUF_N];
     struct ini_data ini;
+    u8 reserved_failbuf[FTS_TEST_OFF_WHITE - FTS_TEST_OFF_FAILBUF
+                        - FTS_TEST_FAILBUF_N * (int)sizeof(struct fts_test_fail_buf)
+                        - (int)sizeof(struct ini_data)];
+    int rawshift_pic_white_data[6000];   /* 0x127a34 */
+    int rawshift_pic_black_data[6000];   /* 0x12d7f4 */
+    int rawshift_pic_differ_data[6000];
 };
+
+_Static_assert(sizeof(struct mc_sc_threshold_b) == 0x1b0, "mc_sc_threshold_b blob size");
+_Static_assert(sizeof(struct mc_sc_test) == 0x2d8, "mc_sc_test blob size");
+_Static_assert(__builtin_offsetof(struct fts_test, ic) == FTS_TEST_OFF_IC, "ic@0xf0");
+_Static_assert(__builtin_offsetof(struct fts_test, func) == FTS_TEST_OFF_FUNC, "func@0x3c8");
+_Static_assert(__builtin_offsetof(struct fts_test, testdata) == FTS_TEST_OFF_TESTDATA, "testdata@0x3d8");
+_Static_assert(__builtin_offsetof(struct fts_test, testresult) == FTS_TEST_OFF_TESTRESULT, "testresult@0xbe0");
+_Static_assert(sizeof(struct fts_test_data) == 0x808, "testdata size 0x808");
+_Static_assert(__builtin_offsetof(struct fts_test, ini) == FTS_TEST_OFF_FAILBUF + FTS_TEST_FAILBUF_N * (int)sizeof(struct fts_test_fail_buf), "ini@failbuf-tail");
+_Static_assert(__builtin_offsetof(struct fts_test, ic_name) == FTS_TEST_OFF_ICNAME, "ic_name@0x1130");
+_Static_assert(__builtin_offsetof(struct fts_test, lockdown_info) == FTS_TEST_OFF_LOCKDOWN, "lockdown@0x1158");
+_Static_assert(__builtin_offsetof(struct fts_test, item_fail_flag) == FTS_TEST_OFF_FAILFLAG, "failflag@0x12bc");
+_Static_assert(__builtin_offsetof(struct fts_test, fail_buf) == FTS_TEST_OFF_FAILBUF, "failbuf@0x12c0");
+_Static_assert(__builtin_offsetof(struct fts_test, rawshift_pic_white_data) == FTS_TEST_OFF_WHITE, "white@0x127a34");
+_Static_assert(__builtin_offsetof(struct fts_test, rawshift_pic_black_data) == FTS_TEST_OFF_BLACK, "black@0x12d7f4");
+_Static_assert(__builtin_offsetof(struct fts_test, rawshift_pic_differ_data) == FTS_TEST_OFF_DIFFER, "differ@0x1335b4");
+_Static_assert(sizeof(struct fts_test) == FTS_TEST_SIZE, "fts_test total 0x139378");
+_Static_assert(__builtin_offsetof(struct fts_test, node_valid_sc) == 0x90, "node_valid_sc@0x90");
+_Static_assert(__builtin_offsetof(struct fts_test, basic_thr_count) == 0x98, "basic_thr_count@0x98");
+_Static_assert(__builtin_offsetof(struct fts_test, csv_item_cnt) == 0xc0, "csv_item_cnt@0xc0");
+_Static_assert(__builtin_offsetof(struct fts_test, csv_item_sraw) == 0xc4, "csv_item_sraw@0xc4");
+_Static_assert(__builtin_offsetof(struct fts_test, csv_item_scb) == 0xc8, "csv_item_scb@0xc8");
+_Static_assert(__builtin_offsetof(struct fts_test, csv_item_af_noise) == 0xd4, "csv_item_af_noise@0xd4");
+_Static_assert(__builtin_offsetof(struct fts_test, item1_data) == 0x40, "item1@0x40");
+_Static_assert(__builtin_offsetof(struct fts_test, item7_data) == 0x70, "item7@0x70");
+_Static_assert(__builtin_offsetof(struct fts_test, rawshift_fre_data) == 0x78, "rawshift_fre_data@0x78");
+_Static_assert(__builtin_offsetof(struct fts_test, item8_data) == 0x88, "item8@0x88");
+_Static_assert(__builtin_offsetof(struct fts_test, node_valid) == 0xa0, "node_valid@0xa0");
+_Static_assert(__builtin_offsetof(struct fts_test, test_num) == 0x38, "test_num@0x38");
+_Static_assert(__builtin_offsetof(struct fts_test, fre_num) == 0x37, "fre_num@0x37");
 
 struct test_funcs {
     u16 ctype[FTS_MAX_COMPATIBLE_TYPE];
@@ -437,11 +574,19 @@ struct test_funcs {
     int (*open_test)(void);
     int (*short_test)(void);
     int (*spi_test)(void);
-    bool (*rst_test)(struct fts_test *tdata, bool *test_result);
     int (*data_dump)(int *var, int *param);
 
     void (*save_data_private)(char *buf, int *len);
+
+    int (*rawshift_fre_test)(void);
+    int (*rawshift_pic_black_test)(void);
+    int (*rawshift_pic_white_test)(void);
+    void (*free_item_data)(struct fts_test *tdata);
 };
+
+_Static_assert(sizeof(struct test_funcs) == 0x80, "test_funcs 128B");
+_Static_assert(__builtin_offsetof(struct test_funcs, rawshift_fre_test) == 0x60, "slot 0x60");
+_Static_assert(__builtin_offsetof(struct test_funcs, free_item_data) == 0x78, "slot 0x78");
 /*-----------------fts_test struct end-------------------*/
 #define TEST_ITEM_INCELL            { \
     "SHORT_CIRCUIT_TEST", \
@@ -463,7 +608,6 @@ struct test_funcs {
     "LCD_NoiseTest_Frame", "LCD_NoiseTest_Coefficient", "LCD_NoiseTest_Coefficient_key", \
     "OpenTest_DifferMin", "OpenTest_DifferMax", \
 }
-
 
 #define TEST_ITEM_MC_SC             { \
     "RAWDATA_TEST", \
