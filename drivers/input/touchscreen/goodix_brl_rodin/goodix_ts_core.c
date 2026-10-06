@@ -849,6 +849,8 @@ static ssize_t goodix_ts_debug_log_store(struct device *dev,
 	}
 
 	debug_log_level = buf[0] - '0';
+	if (!goodix_scp_tp_mistouch_close)
+		scp_tp_ipi_send(6, debug_log_level, 0, 0);
 	return count;
 }
 
@@ -1730,15 +1732,9 @@ static irqreturn_t goodix_ts_threadirq_func(int irq, void *data)
 
 	/* improve irq thread priority, bindcpu affinity and set VIP (once) */
 	if (!core_data->irq_priority_high) {
-		struct cpumask irq_thread_cpu_mask;
+		touch_irq_cpumask(TOUCH_ID);
 
 		goodix_sched_sethigh(current);
-
-		cpumask_clear(&irq_thread_cpu_mask);
-		for (int cpu = 0; cpu <= 2; cpu++) {
-			cpumask_set_cpu(cpu, &irq_thread_cpu_mask);
-		}
-		set_cpus_allowed_ptr(current, &irq_thread_cpu_mask);
 
 		core_data->irq_priority_high = true;
 		ts_info("set goodix_irq priority high, cpu affinity: %d",
@@ -2618,9 +2614,15 @@ static int goodix_ts_suspend(struct goodix_ts_core *core_data)
 			atomic_read(&core_data->suspended))
 		return 0;
 	mutex_lock(&core_data->core_mutex);
-	ts_info("Suspend start");
+	ts_info("Suspend start, scptp_cur_state=%d", scp_tp_param.param0);
 	atomic_set(&core_data->suspended, 1);
 	enable_temperature_detection_func(TOUCH_ID, false);
+	if (driver_get_touch_mode_common(TOUCH_ID, Touch_Fod_Enable) == 3) {
+		int touch_mode[DATA_MODE_45] = { 0 };
+
+		touch_mode[Touch_Fod_Enable] = 1;
+		driver_update_touch_mode_common(TOUCH_ID, touch_mode, BIT(Touch_Fod_Enable));
+	}
 	core_data->irq_trig_cnt = 0;
 
 	/*
@@ -2722,6 +2724,16 @@ out:
 
 	goodix_ts_release_connects(core_data);
 
+	if (core_data->gesture_enabled) {
+		if (goodix_scp_tp_mistouch_close) {
+			goodix_gesture_10diff_write(core_data, 0);
+		} else if (scp_tp_param.param0 >= 2) {
+			ret = scp_tp_switch(1);
+			if (ret)
+				ts_err("scp_tp_switch fail, ret=%d", ret);
+		}
+	}
+
 #ifdef CONFIG_TOUCH_FACTORY_BUILD
 	goodix_ts_power_off(core_data);
 #endif
@@ -2775,7 +2787,13 @@ static int goodix_ts_resume(struct goodix_ts_core *core_data)
 		return 0;
 	}
 	mutex_lock(&core_data->core_mutex);
-	ts_info("Resume start");
+	ts_info("Resume start, scptp_cur_state=%d", scp_tp_param.param0);
+	if (scp_tp_param.param0 >= 2 &&
+	    (scp_tp_param.param0 == 3 || !goodix_scp_tp_mistouch_close)) {
+		ret = scp_tp_switch(0);
+		if (ret)
+			ts_info("scp_tp_switch fail, ret=%d", ret);
+	}
 	atomic_set(&core_data->suspended, 0);
 	core_data->irq_trig_cnt = 0;
 
@@ -3615,6 +3633,12 @@ void goodix_ic_switch_mode(u8 _gesture_type)
 	}
 #endif // TOUCH_TRUSTED_SUPPORT
 
+	if (scp_tp_param.param0 == 3) {
+		ts_info("[scp-tp]: goodix_ic_switch_mode, cur_gesture=0x%x", gesture_type);
+		scp_tp_ipi_send(5, gesture_type,
+				driver_get_touch_mode_common(TOUCH_ID, Touch_Nonui_Mode), 0);
+	}
+
 	pm_stay_awake(core_data->bus->dev);
 	if (core_data->tp_pm_suspend) {
 		ts_info("device in suspend, wait to resume");
@@ -3639,6 +3663,11 @@ void goodix_ic_switch_mode(u8 _gesture_type)
 		ts_info("gesture enable changed from 0x%x to 0x%x", core_data->gesture_enabled, gesture_type);
 		core_data->gesture_enabled = gesture_type;
 
+		if (scp_tp_param.param0 == 3) {
+			ts_info("scp working don't process!");
+			goto out;
+		}
+
 		if (0 == atomic_read(&core_data->suspended)) {
 			ts_debug("tp is in resume state, wait suspend to send cmd!");
 			goto out;
@@ -3649,10 +3678,16 @@ void goodix_ic_switch_mode(u8 _gesture_type)
 			goto out;
 		}
 
-		if (core_data->gesture_enabled && core_data->work_status == TP_SLEEP)
+		if (core_data->gesture_enabled && core_data->work_status == TP_SLEEP) {
 			goodix_sleep_to_gesture(core_data);
-		else
+			if (!goodix_scp_tp_mistouch_close &&
+			    (scp_tp_param.param0 == 2 || scp_tp_param.param0 == 4)) {
+				ts_info("sleep_to_gesture, switch to scp");
+				scp_tp_switch(1);
+			}
+		} else {
 			hw_ops->gesture(core_data, core_data->gesture_enabled);
+		}
 	}
 out:
 	pm_relax(core_data->bus->dev);
@@ -4064,6 +4099,9 @@ static int goodix_log_level_control(int value)
 	}
 	ts_info("debug level: %d", value);
 	debug_log_level = value;
+	if (!goodix_scp_tp_mistouch_close)
+		scp_tp_ipi_send(6, value, 0, 0);
+	ts_info("scp set log level = %d", debug_log_level);
 	return value;
 }
 
@@ -4559,9 +4597,20 @@ static int goodix_ts_probe(struct platform_device *pdev)
 		goto err_out;
 	}
 
+	init_touch_irq(TOUCH_ID, bus_interface->dev->of_node);
+
+	scp_tp_param.param0 = 1;
+	scp_tp_param.unknown_04 = 0;
+	scp_tp_param.field_08 = 0;
+	scp_tp_param.unknown_0c = 32;
+	scp_tp_param.unknown_14[2] = 0;
+	scp_tp_param.unknown_14[3] = 2500;
+	scp_tp_init();
+
 	return 0;
 
 err_out:
+	remove_touch_irq_boost(TOUCH_ID);
 	core_data->init_stage = CORE_INIT_FAIL;
 	core_module_prob_sate = CORE_MODULE_PROB_FAILED;
 	if (core_data->pinctrl) {
@@ -4580,7 +4629,10 @@ static void goodix_ts_remove(struct platform_device *pdev)
 	struct goodix_ts_hw_ops *hw_ops = core_data->hw_ops;
 	struct goodix_ts_esd *ts_esd = &core_data->ts_esd;
 
+	scp_tp_exit();
 	goodix_ts_unregister_notifier(&core_data->ts_notifier);
+	xiaomi_unregister_panel_notifier_common(core_data->bus->dev, TOUCH_ID);
+	unregister_touch_panel_common(TOUCH_ID);
 	goodix_tools_exit();
 
 	if (core_data->init_stage >= CORE_INIT_STAGE2) {
@@ -4602,6 +4654,7 @@ static void goodix_ts_remove(struct platform_device *pdev)
 		goodix_ts_procfs_exit(core_data);
 		goodix_ts_power_off(core_data);
 	}
+	remove_touch_irq_boost(TOUCH_ID);
 }
 
 static void goodix_ts_shutdown(struct platform_device *pdev)
