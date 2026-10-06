@@ -118,7 +118,6 @@
 //for diffshift
 static char g_limit_file_name[100];
 
-
 enum GTP_TEST_ITEMS {
 	GTP_CAP_TEST = 0,
 	GTP_DELTA_TEST,
@@ -993,11 +992,27 @@ static int goodix_tptest_prepare(struct goodix_ts_test *ts_test)
 	return 0;
 }
 
+static int ts_test_send_normal_config(struct goodix_ts_core *cd)
+{
+	struct goodix_ic_config *cfg = cd->ic_configs[CONFIG_TYPE_NORMAL];
+
+	if (!cfg || cfg->len <= 0) {
+		ts_err("no valid normal config found");
+		return -EINVAL;
+	}
+	return cd->hw_ops->send_config(cd, cfg->data, cfg->len);
+}
+
 static void goodix_tptest_finish(struct goodix_ts_test *ts_test)
 {
 	ts_info("TP test finish IN");
 	/* reset chip */
 	ts_test_reset(ts_test, 100);
+
+	if (ts_test->test_config.len >= 1) {
+		if (ts_test_send_normal_config(ts_test->ts))
+			ts_err("Send normal config failed");
+	}
 
 	/* open esd */
 	goodix_ts_blocking_notify(NOTIFY_ESD_ON, NULL);
@@ -2163,7 +2178,6 @@ int goodix_get_final_result(void)
 		return GTP_RESULT_FAIL;
 	}
 }
-
 
 int goodix_diff_shift_test_end(struct goodix_ts_core *cd, int freq_index)
 {
@@ -4295,6 +4309,104 @@ exit_finish:
 	return ret;
 }
 
+static struct seq_file *g_auto_test_seq;
+
+static int auto_test_result_show(struct seq_file *m, void *v);
+
+static int auto_test_seq_write(const void *buf, size_t size)
+{
+	if (!g_auto_test_seq) {
+		ts_err("seq file is NULL");
+		return -EINVAL;
+	}
+	return seq_write(g_auto_test_seq, buf, size);
+}
+
+static int auto_test_open(struct inode *inode, struct file *file)
+{
+	return single_open_size(file, auto_test_result_show,
+			pde_data(inode), DEFAULT_SEQ_FILE_SIZE);	/* 0x100000 */
+}
+
+static int auto_test_result_show(struct seq_file *m, void *v)
+{
+	struct goodix_ts_core *cd = m->private;	/* seq_file.private @+0x80 */
+	struct ts_rawdata_info *info;
+	struct goodix_ts_test *ts_test;
+	char *buf;
+	int ret;
+
+	ts_info("-----------tp self test start!------------");	/* line 3311 */
+
+	buf = kmalloc(28000, GFP_KERNEL | __GFP_ZERO);	/* 0x6d60 [TODO-VERIFY-4] */
+	if (!buf) {
+		ts_err("memory failed");	/* line 3315 */
+		return -ENOMEM;
+	}
+	info = kmalloc(sizeof(*info), GFP_KERNEL | __GFP_ZERO);
+	if (!info) {
+		kfree(buf);
+		ts_err("memory failed");
+		return -ENOMEM;
+	}
+	g_auto_test_seq = m;
+
+	if (!cd) {
+		ts_err("core_data or info is NULL");
+		goto exit_free_info;
+	}
+
+	ts_test = kmalloc(sizeof(*ts_test), GFP_KERNEL | __GFP_ZERO);	/* 0x1d3880 */
+	if (!ts_test) {
+		ts_err("memory failed");
+		goto exit_free_info;
+	}
+	ts_test->ts = cd;
+	ret = goodix_tptest_prepare(ts_test);
+	if (ret < 0) {
+		ts_err("Failed to prepare TP test, exit");
+		strncpy(info->result, "[FAIL]-0F-software reason\n",
+				TS_RAWDATA_RESULT_MAX - 1);
+		goto exit_free_ts;
+	}
+	ts_info("TP test prepare OK");
+
+	goodix_version_test(ts_test);
+	goodix_check_key_info_test(ts_test);
+	goodix_custom_info_test(ts_test);
+	goodix_reset_test(ts_test);
+	ts_test->test_result[GTP_RESET_TEST] = GTP_PANEL_REASON;	/* 0x20954: [x22,#0x71]=2 */
+
+	goodix_capacitance_test(ts_test);
+	if (ts_test->test_params.test_items[GTP_SHORT_TEST])
+		goodix_shortcircut_test(ts_test);
+
+	goodix_put_test_result(ts_test);
+	strncpy(info->result, ts_test->test_info, TS_RAWDATA_RESULT_MAX - 1);
+	goodix_tptest_finish(ts_test);
+
+exit_free_ts:
+	kfree(ts_test);
+exit_free_info:
+	ret = sprintf(buf, "test_result:%s\n", info->result);	/* .rodata.str1.1+0x5bdd */
+	ret = auto_test_seq_write(buf, ret);
+	if (ret < 0) {
+		ts_err("fs_write failed");			/* line 3329 */
+		ts_info("test_result:%s", info->result);
+	}
+	kfree(info);
+	kfree(buf);
+	ts_info("-----------tp self test end!------------");	/* line 3335 */
+	return 0;
+}
+
+static const struct proc_ops auto_test_ops = {
+	.proc_open = auto_test_open,
+	.proc_read = seq_read,
+	.proc_lseek = seq_lseek,
+	.proc_release = single_release,
+};
+
 int inspect_module_init(struct goodix_ts_core *core_data)
 {
 	if (module_initialized) {
@@ -4302,10 +4414,10 @@ int inspect_module_init(struct goodix_ts_core *core_data)
 		return 0;
 	}
 
-	proc_create_data("show_result_all",
-			0660, NULL, &show_result_all, core_data);
-	proc_create_data("show_result",
-			0660, NULL, &show_result, core_data);
+	if (!proc_create_data("goodix_ts/auto_test", 0660, NULL, &auto_test_ops, core_data)) {
+		ts_err("failed to create proc entry");
+		return -ENOMEM;
+	}
 	module_initialized = true;
 	ts_info("inspect module init success");
 	return 0;
@@ -4317,8 +4429,6 @@ void inspect_module_exit(void)
 	if (!module_initialized)
 		return;
 
-	remove_proc_entry("goodix_ts.0/show_result_all", NULL);
-	remove_proc_entry("goodix_ts.0/show_result", NULL);
+	remove_proc_entry("goodix_ts/auto_test", NULL);
 	module_initialized = false;
 }
-

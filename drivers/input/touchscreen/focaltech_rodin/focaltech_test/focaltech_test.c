@@ -32,6 +32,7 @@
 /*****************************************************************************
 * Included header files
 *****************************************************************************/
+#include <linux/proc_fs.h>
 #include "focaltech_test.h"
 
 /*****************************************************************************
@@ -1282,7 +1283,6 @@ void fts_test_save_fail_result(
 }
 #endif
 
-
 static int fts_test_malloc_free_data_txt(struct fts_test *tdata, bool allocate)
 {
 #if TXT_SUPPORT
@@ -1502,7 +1502,6 @@ static void fts_test_save_data_csv(struct fts_test *tdata)
     fts_test_save_fail_result(tdata, "testdata_fail", ".csv",
                               csv_buffer, csv_length);
 #endif
-
 
 csv_save_err:
     if (line2_buffer) {
@@ -2121,7 +2120,6 @@ int fts_test_main_exit(void)
     return 0;
 }
 
-
 static void fts_free_test_memory(void)
 {
 	struct fts_test *tdata = fts_ftest;
@@ -2309,6 +2307,47 @@ static struct attribute_group fts_test_attribute_group = {
 };
 
 int tp_selftest_result;
+static struct proc_dir_entry *fts_proccsv_entry;
+
+static int fts_csv_show(struct seq_file *m, void *v)
+{
+	struct fts_test *tdata = (struct fts_test *)m->private;
+
+	if ((tdata == NULL) || (tdata->csv_data_buffer == NULL)) {
+		FTS_TEST_ERROR("tdata/csv_file_buf is null");
+		return -ENODATA;
+	}
+
+	{
+		int len = (int)strlen(tdata->csv_data_buffer);
+
+		FTS_TEST_INFO("csv_show, size=%d,%d", (int)m->size, len);
+
+		if (len > 0) {
+			if (m->size >= (size_t)len)
+				seq_printf(m, "%s", tdata->csv_data_buffer);
+			else
+				m->count = m->size;
+		} else {
+			seq_printf(m, "no csv data, please do test first\n");
+		}
+	}
+
+	return 0;
+}
+
+static int fts_csv_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, fts_csv_show, pde_data(inode));
+}
+
+static const struct proc_ops fts_proccsv_fops = {
+	.proc_open = fts_csv_open,
+	.proc_read = seq_read,
+	.proc_lseek = seq_lseek,
+	.proc_release = single_release,
+};
+
 static int tp_selftest_open(struct inode *inode, struct file *file)
 {
 	return 0;
@@ -2692,6 +2731,9 @@ int fts_test_init(struct fts_ts_data *ts_data)
 	proc->tp_data_dump_proc = proc_create("tp_data_dump_v0", 0444, NULL, &tp_datadump_fops);
 	if (proc->tp_data_dump_proc == NULL)
 		FTS_TEST_ERROR("tp_data_dump_v0 proc create failed.");
+	fts_proccsv_entry = proc_create_data("fts_test_csv", 0777, NULL, &fts_proccsv_fops, fts_ftest);
+	if (fts_proccsv_entry == NULL)
+		FTS_TEST_ERROR("create proc_csv entry fail");
 	FTS_TEST_FUNC_EXIT();
 	return ret;
 }
@@ -2711,4 +2753,3 @@ int fts_test_exit(struct fts_ts_data *ts_data)
 	FTS_TEST_FUNC_EXIT();
 	return 0;
 }
-

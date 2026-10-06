@@ -177,7 +177,6 @@ static ssize_t fts_debug_write(
         }
         break;
 
-
     case PROC_HW_RESET:
         if (buflen < PROC_BUF_SIZE) {
             snprintf(tmp, PROC_BUF_SIZE, "%s", writebuf + 1);
@@ -438,7 +437,6 @@ static int fts_debug_write(
             goto proc_write_err;
         }
         break;
-
 
     case PROC_HW_RESET:
         if (buflen < PROC_BUF_SIZE) {
@@ -742,7 +740,6 @@ void fts_release_apk_debug_channel(struct fts_ts_data *ts_data)
 /*#endif*/
 }
 
-
 static ssize_t fts_fw_version_read(struct file *filp,
 								   char __user *buf, size_t count, loff_t *pos)
 {
@@ -839,7 +836,6 @@ void fts_remove_proc(struct fts_ts_data *ts_data)
 	proc->tp_fw_version_proc = NULL;
 	proc->tp_lockdown_info_proc = NULL;
 }
-
 
 /************************************************************************
  * sysfs interface
@@ -1063,7 +1059,6 @@ static int shex_to_int(const char *hex_buf, int size)
 
     return value;
 }
-
 
 static u8 shex_to_u8(const char *hex_buf, int size)
 {
@@ -1547,6 +1542,65 @@ static ssize_t fts_lockdown_show(
 	return count;
 }*/
 
+extern int fts_scp_tp_ipi_send(u32 arg0, u32 arg1, u32 arg2, u32 arg3);
+extern int fts_scp_tp_sendparam(void);
+extern int fts_scp_tp_switch(u32 mode);
+extern struct scp_tp_params fts_scp_tp_param;
+
+static ssize_t fts_scp_debug_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	return snprintf(buf, PAGE_SIZE, "ENABLE_SCP_TP, state=%d\n", fts_scp_tp_param.param0);
+}
+
+static ssize_t fts_scp_debug_store(struct device *dev, struct device_attribute *attr,
+				   const char *buf, size_t count)
+{
+	struct fts_ts_data *ts_data = dev_get_drvdata(dev);
+	struct input_dev *input_dev = ts_data->input_dev;
+
+	mutex_lock(&input_dev->mutex);
+
+	switch (buf[0]) {
+	case '4':
+		fts_scp_tp_ipi_send(0xf1, 0, 0, 0);
+		FTS_INFO("scp test0");
+		break;
+	case '5':
+		FTS_INFO("scp_tp_sendparam0");
+		fts_scp_tp_sendparam();
+		FTS_INFO("scp_tp_sendparam1");
+		break;
+	case '6':
+		fts_scp_tp_switch(0);
+		FTS_INFO("change to ap");
+		break;
+	case '7':
+		fts_scp_tp_switch(1);
+		FTS_INFO("change to scp");
+		break;
+	case '8':
+		fts_scp_tp_ipi_send(0xf2, buf[1] - 0x30, 0, 0);
+		FTS_INFO("scp test1 set nonui = %d", buf[1] - 0x30);
+		break;
+	case '9':
+		fts_scp_tp_ipi_send(6, buf[1] - 0x30, 0, 0);
+		FTS_INFO("scp set log level = %d", buf[1] - 0x30);
+		break;
+	case 'a':
+		fts_scp_tp_ipi_send(0xf4, 0, 0, 0);
+		FTS_INFO("scp test3 clean data_statistic");
+		break;
+	default:
+		break;
+	}
+
+	mutex_unlock(&input_dev->mutex);
+
+	return count;
+}
+
+static DEVICE_ATTR_RW(fts_scp_debug);
+
 /* fts_monitor interface */
 static ssize_t fts_monitor_show(
     struct device *dev, struct device_attribute *attr, char *buf)
@@ -1574,7 +1628,6 @@ static ssize_t fts_monitor_store(
 {
     return -EPERM;
 }
-
 
 /*fts_htc_cmd*/
 static ssize_t fts_htc_cmd_show(
@@ -1692,7 +1745,6 @@ static ssize_t fts_htc_cmd_store(
             reg = htc_cmd_op.reg & 0xFF;
 
             htc_cmd_op.res = fts_read(&reg, 1, htc_cmd_op.opbuf, htc_cmd_op.len);
-
 
 #if defined(SOC_LITTLE_ENDIAN) && SOC_LITTLE_ENDIAN			
             /*Byte order transposition*/   
@@ -1849,7 +1901,6 @@ static DEVICE_ATTR(fts_monitor_mode, S_IRUGO | S_IWUSR, fts_monitor_show, fts_mo
 static DEVICE_ATTR(fts_htc_cmd, S_IRUGO | S_IWUSR,fts_htc_cmd_show,fts_htc_cmd_store);
 static DEVICE_ATTR(fts_lockdown, S_IRUGO | S_IWUSR,fts_lockdown_show,fts_lockdown_store);
 
-
 /* add your attr in here*/
 static struct attribute *fts_attributes[] = {
     &dev_attr_fts_fw_version.attr,
@@ -1866,6 +1917,7 @@ static struct attribute *fts_attributes[] = {
     &dev_attr_fts_pen.attr,
     &dev_attr_fts_touch_size.attr,
     &dev_attr_fts_ta_mode.attr,
+    &dev_attr_fts_scp_debug.attr,
     &dev_attr_fts_monitor_mode.attr,
     &dev_attr_fts_htc_cmd.attr,
     &dev_attr_fts_lockdown.attr,

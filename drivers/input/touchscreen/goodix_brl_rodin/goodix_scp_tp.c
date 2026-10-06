@@ -39,18 +39,6 @@ void goodix_readprint_debuginfo(struct goodix_ts_core *cd);
 extern struct goodix_ts_core *get_goodix_core_data(void);	/* :1644 */
 extern struct goodix_module goodix_modules;			/* :58 */
 
-struct scp_tp_params {
-	u32 param0;
-	u32 unknown_04;
-	u32 field_08;
-	u32 unknown_0c;
-	u32 field_10;
-	u32 unknown_14[5];
-	u32 gesture_type;	/* 0x28 SCP->AP: type */
-	u32 gesture_len;	/* 0x2c SCP->AP: len */
-	u8  gesture_data[64];	/* 0x30 SCP->AP: data */
-};				/* sizeof == 112 (0x70) */
-
 struct scp_tp_params scp_tp_param;
 u8 goodix_scp_tp_mistouch_close;
 bool wait_scp_ack;
@@ -62,7 +50,11 @@ static wait_queue_head_t ap_wait_queue;
 struct work_struct scp_tp_gesture_process_work;
 struct delayed_work scp_tp_sendparam_work;
 static u32 notify_payload[3];
-static struct notifier_block scp_tp_scp_ready_notifier;
+static int scp_tp_scp_ready_notifier_call(struct notifier_block *nb,
+					  unsigned long action, void *v);
+static struct notifier_block scp_tp_scp_ready_notifier = {
+	.notifier_call = scp_tp_scp_ready_notifier_call,
+};
 
 void scp_tp_get_reserve_mem(void)
 {

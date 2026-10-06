@@ -49,7 +49,11 @@ static wait_queue_head_t fts_ap_wait_queue;
 struct work_struct fts_scp_tp_gesture_process_work;
 struct delayed_work fts_scp_tp_sendparam_work;
 static u32 fts_notify_payload[3];
-static struct notifier_block fts_scp_tp_scp_ready_notifier;
+static int fts_scp_tp_scp_ready_notifier_call(struct notifier_block *nb,
+					      unsigned long action, void *v);
+static struct notifier_block fts_scp_tp_scp_ready_notifier = {
+	.notifier_call = fts_scp_tp_scp_ready_notifier_call,
+};
 
 void fts_scp_tp_get_reserve_mem(void)
 {
