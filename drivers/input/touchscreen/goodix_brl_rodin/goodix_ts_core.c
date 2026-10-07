@@ -33,6 +33,7 @@
 #endif
 
 #include "goodix_ts_core.h"
+#include <linux/vseq.h>
 #define Touch_Mode_NUM		DATA_MODE_45
 #define Touch_Fod_Enable	DATA_MODE_10
 #define Touch_Aod_Enable	DATA_MODE_11
@@ -4740,7 +4741,7 @@ static void __exit goodix_ts_core_exit(void)
 #endif
 }
 
-late_initcall(goodix_ts_core_init);
+vseq_late_initcall(goodix_ts_core_init);
 module_exit(goodix_ts_core_exit);
 
 MODULE_DESCRIPTION("Goodix Touchscreen Core Module");

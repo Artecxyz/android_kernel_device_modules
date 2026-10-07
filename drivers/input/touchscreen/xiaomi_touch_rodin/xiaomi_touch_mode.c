@@ -278,7 +278,6 @@ static int parse_u32_array_param_dt(struct device_node *np, char *name, unsigned
 	return 0;
 }
 
-
 int xiaomi_touch_init_touch_mode(s8 touch_id, struct device *dev)
 {
 	struct device_node *np = dev->of_node;
@@ -667,11 +666,7 @@ int xiaomi_touch_mode(private_data_t *client_private_data, u32 user_size, unsign
 			return -1;
 		}
 
-			/* filter the log print, only print log when HAVE FINGER/NO FINGER status change*/
-		if (common_data.cmd == SET_CUR_VALUE && common_data.mode != DATA_MODE_153 && common_data.mode != DATA_MODE_177) {
-			/* print the other log*/
-			LOG_INFO("touch_id: %d, cmd: %d, mode: %d, data_buf[0]: %d", common_data.touch_id, common_data.cmd, common_data.mode, common_data.data_buf[0]);
-		}
+		LOG_INFO("cmd: %d, mode: %d", common_data.cmd, common_data.mode);
 		mutex_lock(&ioctl_operation_mutex);
 		switch (common_data.cmd) {
 		case SET_THP_IC_CUR_VALUE:
@@ -685,7 +680,7 @@ int xiaomi_touch_mode(private_data_t *client_private_data, u32 user_size, unsign
 					update_get_ic_current_value(&common_data);
 					copy_size = copy_to_user((void __user *)arg, &common_data, user_size);
 					if (copy_size) {
-						LOG_ERROR("%d copy to user failed! value %d", common_data.cmd, copy_size);
+						LOG_ERROR("copy to user failed, %d copy to user! value %d", common_data.cmd, copy_size);
 						mutex_unlock(&ioctl_operation_mutex);
 						return -1;
 					}
@@ -696,12 +691,8 @@ int xiaomi_touch_mode(private_data_t *client_private_data, u32 user_size, unsign
 			}
 			break;
 		case SET_CMD_FOR_DRIVER:
-			if (common_data.mode == DATA_MODE_26) {
-				if (common_data.touch_id == 0)
-					update_palm_sensor_value_common(common_data.data_buf[0]);
-				else if (common_data.touch_id == 1)
-					update_palm_sensor_value_second_panel(common_data.data_buf[0]);
-			}
+			if (common_data.mode == DATA_MODE_26)
+				update_palm_sensor_value_common(common_data.data_buf[0]);
 			mutex_unlock(&ioctl_operation_mutex);
 			return 0;
 		case SET_CMD_FOR_THP:
@@ -722,7 +713,7 @@ int xiaomi_touch_mode(private_data_t *client_private_data, u32 user_size, unsign
 			xiaomi_touch_get_mode_value(&common_data);
 			copy_size = copy_to_user((void __user *)arg, &common_data, user_size);
 			if (copy_size)
-				LOG_ERROR("%d copy to user failed! value %d", common_data.cmd, copy_size);
+				LOG_ERROR("copy data failed, %d copy to user! value %d", common_data.cmd, copy_size);
 			break;
 		case RESET_MODE:
 			xiaomi_touch_reset_mode(&common_data);
@@ -731,7 +722,7 @@ int xiaomi_touch_mode(private_data_t *client_private_data, u32 user_size, unsign
 			xiaomi_touch_get_mode_all(&common_data);
 			copy_size = copy_to_user((void __user *)arg, &common_data, user_size);
 			if (copy_size)
-				LOG_ERROR("%d copy to user failed! value %d", common_data.cmd, copy_size);
+				LOG_ERROR("copy data failed, %d copy to user! value %d", common_data.cmd, copy_size);
 			break;
 		case SET_LONG_VALUE:
 			xiaomi_touch_set_mode_long_value(&common_data);
@@ -741,7 +732,7 @@ int xiaomi_touch_mode(private_data_t *client_private_data, u32 user_size, unsign
 			mutex_unlock(&ioctl_operation_mutex);
 			return -EINVAL;
 		}
-		if ((common_data.mode > DATA_MODE_19 && common_data.mode < DATA_MODE_200) || common_data.mode == DATA_MODE_66) {
+		if (common_data.mode > DATA_MODE_19 && common_data.mode < DATA_MODE_200) {
 			add_common_data_to_buf_common(common_data.touch_id, common_data.cmd, common_data.mode, common_data.data_len, common_data.data_buf);
 		}
 	}

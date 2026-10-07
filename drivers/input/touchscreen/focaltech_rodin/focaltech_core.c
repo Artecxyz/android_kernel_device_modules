@@ -43,6 +43,7 @@
 
 #include <linux/power_supply.h>
 #include <uapi/linux/sched/types.h>
+#include <linux/vseq.h>
 
 /*****************************************************************************
 * Private constant and macro definitions using #define
@@ -5180,7 +5181,7 @@ static void __exit fts_ts_exit(void)
     spi_unregister_driver(&fts_ts_driver);
 }
 
-module_init(fts_ts_init);
+vseq_module_init(fts_ts_init);
 /*late_initcall(fts_ts_init);*/
 module_exit(fts_ts_exit);
 

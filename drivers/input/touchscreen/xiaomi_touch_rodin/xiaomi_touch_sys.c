@@ -374,6 +374,10 @@ CREATE_ATTR(palm_sensor, {
 		if (xiaomi_touch_driver_param && xiaomi_touch_driver_param->hardware_operation.palm_sensor_write)
 			xiaomi_touch_driver_param->hardware_operation.palm_sensor_write(!!input);
 
+		xiaomi_touch_driver_param = get_xiaomi_touch_driver_param(1);
+		if (xiaomi_touch_driver_param && xiaomi_touch_driver_param->hardware_operation.palm_sensor_write)
+			xiaomi_touch_driver_param->hardware_operation.palm_sensor_write(!!input);
+
 		add_common_data_to_buf_common(TOUCH_ID, SET_CUR_VALUE, DATA_MODE_26, 1, &input);
 		LOG_INFO("value:%d", input);
 		return count;
@@ -386,93 +390,74 @@ CREATE_ATTR(touch_thp_ic_cmd, {
 		s32 input[CMD_DATA_BUF_SIZE];
 		int i = 0;
 		int para_cnt = 0;
-		int retval;
-		u8 *databuf = (u8 *)&thp_ic_cmd_data_common_data.data_buf[1];
-		xiaomi_touch_driver_param_t *xiaomi_touch_driver_param = get_xiaomi_touch_driver_param(TOUCH_ID);
-		char *token;
-		char *p;
-		char *strbuf;
+		int prev_digit = 0;
+		int overflow = 0;
+		unsigned char c;
+		size_t n = 0;
+		ssize_t ret = count;
 
 		mutex_lock(&thp_ic_mutex);
 
 		memset(input, 0x00, sizeof(int) * CMD_DATA_BUF_SIZE);
-		strbuf = (unsigned char *)kzalloc(count + 1, GFP_KERNEL);
-		memcpy(strbuf, buf, count);
-		strbuf[count] = '\0';
 
-		p = strbuf;
-		token = strbuf;
-		while(token != NULL){
-			token = strsep(&p, ", ");
-			if (token != NULL) {
-				retval = kstrtoint(token, 0, &input[i]);
-				if (retval || (i == CMD_DATA_BUF_SIZE - 1)) {
-					LOG_ERROR("input[%d] value format error, retval = %d; or value count %d overflow, please check", i, retval, i);
+		for (n = 0; n < count; n++) {
+			c = (unsigned char)buf[n];
+			if (c >= '0' && c <= '9') {
+				if (i >= CMD_DATA_BUF_SIZE) {
+					overflow = 1;
 					break;
 				}
-				++i;
+				input[i] = input[i] * 10 + (c - '0');
+				if (!prev_digit)
+					++para_cnt;
+				prev_digit = 1;
+			} else if (c == ',' || c == ' ') {
+				if (prev_digit)
+					++i;
+				prev_digit = 0;
+			} else {
+				break;
 			}
 		}
-		para_cnt = i;
-		for (i = 0; i < para_cnt; ++i) {
-			LOG_DEBUG("input[%d] = 0x%x", i, input[i]);
-		}
 
-		LOG_INFO("user_cmd:%d, mode:%d, addr:%d, data_len:%d", input[0], input[1], input[2], input[para_cnt - 1]);
+		LOG_INFO("user_cmd:%d, mode:%d, data:%d, data_len:%d", input[0], input[1], input[2], input[3]);
 
 		if (input[0] != SET_THP_IC_CUR_VALUE && input[0] != GET_THP_IC_CUR_VALUE) {
 			LOG_ERROR("unsupport cmd!!");
-			mutex_unlock(&thp_ic_mutex);
-			return -1;
+			ret = -1;
+			goto out;
 		}
 
-		if (para_cnt < 4 || para_cnt > CMD_DATA_BUF_SIZE) {
+		if (para_cnt < 4 || para_cnt > CMD_DATA_BUF_SIZE || overflow) {
 			LOG_ERROR("input format is error!!");
-			mutex_unlock(&thp_ic_mutex);
-			return -1;
+			ret = -1;
+			goto out;
 		}
 
-		memset(&thp_ic_cmd_data_common_data, 0x00, sizeof(common_data_t));
-		thp_ic_cmd_data_common_data.cmd = (u8)input[0];
-		thp_ic_cmd_data_common_data.mode = (u16)input[1];
-		thp_ic_cmd_data_common_data.data_buf[0] = input[2];
-		
-		if (thp_ic_cmd_data_common_data.mode == IC_MODE_44) {
-			/* transport mode, databuf for send to driver is [s32 addr][u8 data0][u8 data1]... */
-			for (i = 3; i < para_cnt - 1; ++i) {
-				*databuf = (u8)input[i];
-				databuf++;
+		if (input[1] == IC_MODE_44) {
+			if (input[0] == SET_THP_IC_CUR_VALUE) {
+				if ((para_cnt - 3) == input[para_cnt - 1])
+					add_common_data_to_buf_common(TOUCH_ID, input[0], input[1], para_cnt - 3, &input[2]);
+				else {
+					LOG_ERROR("data format is error!!");
+					ret = -1;
+				}
 			}
-			if (thp_ic_cmd_data_common_data.cmd == SET_THP_IC_CUR_VALUE) 
-				thp_ic_cmd_data_common_data.data_len = ((para_cnt - 3) <=  (input[para_cnt - 1])) ? (para_cnt - 3) : input[para_cnt - 1];
-			else if (thp_ic_cmd_data_common_data.cmd == GET_THP_IC_CUR_VALUE)
-				thp_ic_cmd_data_common_data.data_len = input[para_cnt - 1];
+		} else if (input[1] < 0) {
 		} else {
-			/* non-transport mode, databuf for send to driver is [s32 value0][s32 value1]...*/
-			for (i = 2; i < para_cnt - 1; ++i) {
-				thp_ic_cmd_data_common_data.data_buf[i-2] = input[i];
-			}
-			thp_ic_cmd_data_common_data.data_len = input[para_cnt - 1];
-		}
-
-		LOG_INFO("user_cmd:%d, mode:%d, addr:%d, data_len:%d", thp_ic_cmd_data_common_data.cmd,
-							thp_ic_cmd_data_common_data.mode,
-							thp_ic_cmd_data_common_data.data_buf[0],
-							thp_ic_cmd_data_common_data.data_len);
-
-		if (thp_ic_cmd_data_common_data.cmd == SET_THP_IC_CUR_VALUE) {
-			if (xiaomi_touch_driver_param->hardware_operation.htc_ic_setModeValue) {
-				xiaomi_touch_driver_param->hardware_operation.htc_ic_setModeValue(&thp_ic_cmd_data_common_data);
-			}
-		} else if (thp_ic_cmd_data_common_data.cmd == GET_THP_IC_CUR_VALUE) {
-			if (xiaomi_touch_driver_param->hardware_operation.htc_ic_setModeValue) {
-				xiaomi_touch_driver_param->hardware_operation.htc_ic_getModeValue(&thp_ic_cmd_data_common_data);
+			if (para_cnt > 4 || (para_cnt - 3) == input[para_cnt - 1]) {
+				LOG_ERROR("data mode is error!!");
+				ret = -1;
+			} else if (input[1] == IC_MODE_49 || input[3] == 2) {
+				add_common_data_to_buf_common(TOUCH_ID, input[0], input[1], input[3], &input[2]);
+			} else {
+				LOG_ERROR("data mode is error!!");
+				ret = -1;
 			}
 		}
-
-		kfree(strbuf);
+out:
 		mutex_unlock(&thp_ic_mutex);
-		return count;
+		return ret;
 	});
 
 void update_get_ic_current_value(common_data_t *common_data) {

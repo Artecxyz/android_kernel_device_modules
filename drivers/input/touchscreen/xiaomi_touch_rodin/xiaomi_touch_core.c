@@ -191,6 +191,13 @@ void add_common_data_to_buf_common(s8 touch_id, enum common_data_cmd cmd, enum c
 	if (!xiaomi_touch_data)
 		return;
 
+	if (length < 0)
+		length = 0;
+	else if (length > CMD_DATA_BUF_SIZE) {
+		LOG_ERROR("common data length %d overflow, clamp to %d", length, CMD_DATA_BUF_SIZE);
+		length = CMD_DATA_BUF_SIZE;
+	}
+
 	LOG_DEBUG("add touch id %d common mode: %d to buffer:%d", touch_id, mode, atomic_read(&xiaomi_touch_data->common_data_buf_index));
 	mutex_lock(&xiaomi_touch_data->common_data_buf_lock);
 	common_data = &xiaomi_touch_data->common_data_buf[atomic_read(&xiaomi_touch_data->common_data_buf_index)];
@@ -253,13 +260,10 @@ int get_bms_temp_common(void)
 	union power_supply_propval prop;
 	int ret;
 
-	battery = power_supply_get_by_name("battery");
+	battery = power_supply_get_by_name("bms");
 	if (!battery) {
-		battery = power_supply_get_by_name("bms");
-		if (!battery) {
-			LOG_INFO("can't find bms and battery");
-			return -INVAILD_TEMPERATURE;
-		}
+		LOG_INFO("can't find bms battery");
+		return -INVAILD_TEMPERATURE;
 	}
 
 	ret = power_supply_get_property(battery, POWER_SUPPLY_PROP_TEMP, &prop);
@@ -293,7 +297,6 @@ static int xiaomi_touch_temp_thread_func(void *data)
 	int cur_temp0, cur_temp = 0;
 	xiaomi_touch_data_t *xiaomi_touch_data = get_xiaomi_touch_data(touch_id_for_temperature);
 	xiaomi_touch_driver_param_t *xiaomi_touch_driver_param = get_xiaomi_touch_driver_param(0);
-	xiaomi_touch_driver_param_t *xiaomi_touch_driver_param_1 = NULL;
 
 	LOG_INFO("enter");
 	if (!xiaomi_touch_data || !xiaomi_touch_driver_param ||
@@ -306,23 +309,13 @@ static int xiaomi_touch_temp_thread_func(void *data)
 					atomic_read(&xiaomi_touch_data->temp_detect_ready[1])));
 			cur_temp0 = get_bms_temp_common();
 			cur_temp = (cur_temp0 + 5) / 10; // Rounding, in degrees Celsius
-			if (abs(cur_temp0) < INVAILD_TEMPERATURE &&
-				abs(cur_temp - last_temp) >= TEMPERATURE_CHAGNE_VALUE) {
-				if (atomic_read(&xiaomi_touch_data->temp_detect_ready[0]) &&
-					xiaomi_touch_driver_param->hardware_operation.set_thermal_temp) {
-						xiaomi_touch_driver_param->hardware_operation.set_thermal_temp(cur_temp, false);
+			if (xiaomi_touch_driver_param->hardware_operation.set_thermal_temp) {
+				if (abs(cur_temp0) < INVAILD_TEMPERATURE &&
+					abs(cur_temp - last_temp) >= TEMPERATURE_CHAGNE_VALUE) {
+					xiaomi_touch_driver_param->hardware_operation.set_thermal_temp(cur_temp, false);
+					add_common_data_to_buf_common(0, SET_CUR_VALUE, DATA_MODE_1000 + 94, 1, &cur_temp);
+					last_temp = cur_temp;
 				}
-				if (atomic_read(&xiaomi_touch_data->temp_detect_ready[1])) {
-					xiaomi_touch_driver_param_1 = get_xiaomi_touch_driver_param(1);
-					if (xiaomi_touch_driver_param_1) {
-						if (xiaomi_touch_driver_param_1->hardware_operation.set_thermal_temp) {
-							xiaomi_touch_driver_param_1->hardware_operation.set_thermal_temp(cur_temp, false);
-						}
-					} else {
-						LOG_INFO("xiaomi_touch_driver_param_1 not exist");
-					}
-				}
-				last_temp = cur_temp;
 			}
 
 			/*
