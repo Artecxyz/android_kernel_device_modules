@@ -2723,6 +2723,15 @@ int fts_test_init(struct fts_ts_data *ts_data)
 	proc->tp_data_dump_proc = proc_create("tp_data_dump_v0", 0444, NULL, &tp_datadump_fops);
 	if (proc->tp_data_dump_proc == NULL)
 		FTS_TEST_ERROR("tp_data_dump_v0 proc create failed.");
+	if (fts_ftest) {
+		fts_ftest->csv_data_buffer = vmalloc(FTS_TEST_CSV_BUF_SIZE);
+		if (!fts_ftest->csv_data_buffer) {
+			FTS_TEST_ERROR("csv_file_buf malloc fail");
+		} else {
+			memset(fts_ftest->csv_data_buffer, 0, FTS_TEST_CSV_BUF_SIZE);
+		}
+		fts_ftest->result = 0;
+	}
 	fts_proccsv_entry = proc_create_data("fts_test_csv", 0777, NULL, &fts_proccsv_fops, fts_ftest);
 	if (fts_proccsv_entry == NULL)
 		FTS_TEST_ERROR("create proc_csv entry fail");

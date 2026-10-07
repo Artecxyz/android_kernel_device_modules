@@ -87,7 +87,7 @@ int netlink_init(void)
 	nl_sk = netlink_kernel_create(&init_net, NETLINK_TEST, &netlink_cfg);
 
 	if (!nl_sk) {
-		LOG_ERROR("create netlink socket error\n");
+		LOG_ERROR("[Probe Failed] create netlink socket error\n");
 		return 1;
 	}
 
@@ -262,13 +262,13 @@ int get_bms_temp_common(void)
 
 	battery = power_supply_get_by_name("bms");
 	if (!battery) {
-		LOG_INFO("can't find bms battery");
+		LOG_INFO("can't find bms battery\n");
 		return -INVAILD_TEMPERATURE;
 	}
 
 	ret = power_supply_get_property(battery, POWER_SUPPLY_PROP_TEMP, &prop);
 	if (ret) {
-		LOG_INFO("can't read battery temp");
+		LOG_INFO("can't read battery temp\n");
 		return -INVAILD_TEMPERATURE;
 	}
 
@@ -305,8 +305,7 @@ static int xiaomi_touch_temp_thread_func(void *data)
 
 	while (!kthread_should_stop()) {
 		wait_event_interruptible(xiaomi_touch_data->temp_detect_wait_queue,
-				(atomic_read(&xiaomi_touch_data->temp_detect_ready[0]) ||
-					atomic_read(&xiaomi_touch_data->temp_detect_ready[1])));
+				atomic_read(&xiaomi_touch_data->temp_detect_ready[0]));
 			cur_temp0 = get_bms_temp_common();
 			cur_temp = (cur_temp0 + 5) / 10; // Rounding, in degrees Celsius
 			if (xiaomi_touch_driver_param->hardware_operation.set_thermal_temp) {
@@ -351,31 +350,13 @@ void enable_temperature_detection_func(s8 touch_id, bool is_resume)
 
 	if (is_resume) {
 		atomic_set(&xiaomi_touch_data->temp_detect_ready[touch_id], 1);
-		LOG_INFO("start detect temperature");
+		LOG_DEBUG("start detect temperature");
 	} else {
 		atomic_set(&xiaomi_touch_data->temp_detect_ready[touch_id], 0);
-		LOG_INFO("stop detect temperature");
+		LOG_DEBUG("stop detect temperature");
 	}
 
 	wake_up_interruptible(&xiaomi_touch_data->temp_detect_wait_queue);
-}
-
-static void set_thermal_temp_force(s8 touch_id)
-{
-	int temp0 = 0, temp = 0;
-	xiaomi_touch_data_t *xiaomi_touch_data = get_xiaomi_touch_data(touch_id);
-	xiaomi_touch_driver_param_t *xiaomi_touch_driver_param = get_xiaomi_touch_driver_param(touch_id);
-
-	if (!xiaomi_touch_data || !xiaomi_touch_driver_param ||
-			!xiaomi_touch_driver_param->hardware_operation.set_thermal_temp)
-		return;
-
-	temp0 = get_bms_temp_common();
-	if (abs(temp0) >= INVAILD_TEMPERATURE)
-		return;
-
-	temp = (temp0 + 5) / 10; // Rounding, in degrees Celsius
-	xiaomi_touch_driver_param->hardware_operation.set_thermal_temp(temp, false);
 }
 
 int register_touch_panel_common(struct device *dev, s8 touch_id, hardware_param_t *hardware_param, hardware_operation_t *hardware_operation)
@@ -463,7 +444,7 @@ int register_touch_panel_common(struct device *dev, s8 touch_id, hardware_param_
 	/* alloc poll data memory */
 	xiaomi_touch_data->poll_data = kzalloc_retry(sizeof(htc_ic_polldata_t), 3);
 	if (!xiaomi_touch_data->poll_data) {
-		LOG_ERROR("alloc poll data memory is failed!");
+		LOG_ERROR("alloc poll data memory failed!");
 		return -1;
 	}
 
@@ -562,7 +543,6 @@ void unregister_touch_panel_common(s8 touch_id)
 	/* free temp detect thread */
 	if(xiaomi_touch_temp_thread != NULL) {
 		atomic_set(&xiaomi_touch_data->temp_detect_ready[0], 0);
-		atomic_set(&xiaomi_touch_data->temp_detect_ready[1], 0);
 		// kthread_stop(xiaomi_touch_temp_thread); /* Optimize restart time */
 		LOG_INFO("stop detect temperature");
 	}
@@ -598,12 +578,9 @@ static void xiaomi_touch_resume_work(struct work_struct *work)
 		LOG_ERROR("touch id %d is resume, stop resume", touch_id);
 		return;
 	}
-	XIAOMI_TOUCH_UTC_PRINT("");
-
 	if (xiaomi_touch_driver_param->hardware_operation.ic_resume_suspend) {
 		xiaomi_touch_driver_param->hardware_operation.ic_resume_suspend(true, xiaomi_get_gesture_type_common(touch_id));
 	}
-	enable_temperature_detection_func(touch_id, true);
 #ifdef TOUCH_MULTI_PANEL_NOTIFIER_SUPPORT
 	/* save all panel status */
 	save_panel_notifier_status(touch_id, panel_status, XIAOMI_TOUCH_RESUME);
@@ -625,7 +602,6 @@ static void xiaomi_touch_resume_work(struct work_struct *work)
 		if (xiaomi_touch_driver_param->hardware_operation.ic_set_charge_state) {
 			xiaomi_touch_driver_param->hardware_operation.ic_set_charge_state(xiaomi_touch.charging_status);
 		}
-	set_thermal_temp_force(touch_id);
 	xiaomi_touch_data->is_suspend = false;
 	/* other resume to do */
 
@@ -647,11 +623,9 @@ static void xiaomi_touch_suspend_work(struct work_struct *work)
 		LOG_ERROR("touch id %d is suspend, stop suspend", touch_id);
 		return;
 	}
-	XIAOMI_TOUCH_UTC_PRINT("");
 	if (xiaomi_touch_driver_param->hardware_operation.ic_resume_suspend) {
 		xiaomi_touch_driver_param->hardware_operation.ic_resume_suspend(false, xiaomi_get_gesture_type_common(touch_id));
 	}
-	enable_temperature_detection_func(touch_id,false);
 
 	//enable fod under lock screen interact scene
 	if (xiaomi_touch_driver_param->hardware_operation.get_tddi_status &&
@@ -714,20 +688,33 @@ static int xiaomi_drm_panel_notifier_callback(struct notifier_block *nb,
 {
 	xiaomi_touch_data_t *xiaomi_touch_data =
 		container_of(nb, xiaomi_touch_data_t, disp_nb);
-	long touch_id = xiaomi_touch_data->touch_id;
-	int state = -1;
+	s8 touch_id = xiaomi_touch_data->touch_id;
+	struct mi_disp_notifier *evt = (struct mi_disp_notifier *)v;
+	int code = -1;
 
-	if (v) {
-		struct mi_disp_notifier *evt = v;
-		if (evt->data)
-			state = *(int *)evt->data;
+	if (!v || !evt->data || IS_TOUCH_ID_INVALID(touch_id))
+		return NOTIFY_DONE;
+
+	code = *(int *)evt->data;
+	LOG_INFO("notifier tp event:%lu, code:%d.", action, code);
+
+	if (action == MI_DISP_DPMS_EARLY_EVENT) {
+		if (code > MI_DISP_DPMS_POWERDOWN ||
+				!((1 << code) & ((1 << MI_DISP_DPMS_LP1) |
+						(1 << MI_DISP_DPMS_LP2) |
+						(1 << MI_DISP_DPMS_POWERDOWN))))
+			return NOTIFY_DONE;
+		LOG_INFO("touchpanel suspend by %s",
+				code == MI_DISP_DPMS_POWERDOWN ? "blank" : "doze");
+	} else if (action == MI_DISP_DPMS_EVENT) {
+		if (code != MI_DISP_DPMS_ON)
+			return NOTIFY_DONE;
+		LOG_INFO("touchpanel resume");
+	} else {
+		return NOTIFY_DONE;
 	}
-	LOG_INFO("action:%lu, state:%d", action, state);
-	if (action == MI_DISP_DPMS_EVENT && state == 0) {
-		schedule_resume_suspend_work_common((s8)touch_id, true);
-	} else if (action == MI_DISP_DPMS_EARLY_EVENT) {
-		schedule_resume_suspend_work_common((s8)touch_id, false);
-	}
+
+	schedule_resume_suspend_work_common(touch_id, action != MI_DISP_DPMS_EARLY_EVENT);
 	return NOTIFY_DONE;
 }
 
@@ -739,7 +726,6 @@ static void xiaomi_register_panel_notifier_work(struct work_struct *work)
 	struct device_node *node;
 	int count = 0;
 	int i = 0;
-	long touch_id = -1;
 #if defined(TOUCH_PLATFORM_XRING)
 	char *property_name = "dsi-panel";
 #else
@@ -774,7 +760,6 @@ static void xiaomi_register_panel_notifier_work(struct work_struct *work)
 		LOG_ERROR("Failed to register for panel events");
 		return;
 	}
-	LOG_INFO("panel notifier registered (mi_disp), touch_id %ld", touch_id);
 }
 #endif
 
@@ -901,7 +886,7 @@ static void xiaomi_register_power_supply_event(xiaomi_touch_t *xiaomi_touch)
 	xiaomi_touch->power_supply_notifier.notifier_call = xiaomi_power_supply_notifier_callback;
 	retval = power_supply_reg_notifier(&xiaomi_touch->power_supply_notifier);
 	if (retval < 0) {
-		LOG_ERROR("error:%d\n", retval);
+		LOG_ERROR("[Probe Failed] error:%d\n", retval);
 		return;
 	}
 	INIT_WORK(&xiaomi_touch->power_supply_work, xiaomi_power_supply_work);
@@ -992,11 +977,11 @@ void xiaomi_touch_mievent_report_int_common(unsigned int code, int panel_id,
 {
 	struct misight_mievent *event;
 
-	printk(KERN_INFO "[MI_TP_I][%s:%d]: code:%d,fault_name:%s,panel_id:%d,vendor_name:%s,error_code:%ld",
+	printk(KERN_INFO "[MI_TP_I][%s:%d]: code:%d,fault_name:%s,panel_id:%d,vendor_name:%s,error_code:%ld\n",
 	       __func__, __LINE__, code, fault_name, panel_id, vendor_name, error_code);
 	event = cdev_tevent_alloc(code);
 	if (!event) {
-		printk(KERN_ERR "[MI_TP_E][%s:%d]: misight event is error", __func__, __LINE__);
+		printk(KERN_INFO "[MI_TP_E][%s:%d]: misight event is error\n", __func__, __LINE__);
 		return;
 	}
 	cdev_tevent_add_int(event, "panel_id", panel_id);
@@ -1013,11 +998,11 @@ void xiaomi_touch_mievent_report_str_common(unsigned int code, int panel_id,
 {
 	struct misight_mievent *event;
 
-	printk(KERN_INFO "[MI_TP_I][%s:%d]: code:%d,fault_name:%s,panel_id:%d,vendor_name:%s",
+	printk(KERN_INFO "[MI_TP_I][%s:%d]: code:%d,fault_name:%s,panel_id:%d,vendor_name:%s\n",
 	       __func__, __LINE__, code, fault_name, panel_id, vendor_name);
 	event = cdev_tevent_alloc(code);
 	if (!event) {
-		printk(KERN_ERR "[MI_TP_E][%s:%d]: misight event is error", __func__, __LINE__);
+		printk(KERN_INFO "[MI_TP_E][%s:%d]: misight event is error\n", __func__, __LINE__);
 		return;
 	}
 	cdev_tevent_add_int(event, "panel_id", panel_id);

@@ -433,6 +433,7 @@ struct fts_test_fail_buf {
 #define FTS_TEST_OFF_BLACK		0x12d7f4
 #define FTS_TEST_OFF_DIFFER	0x1335b4
 #define FTS_TEST_SIZE		0x139378
+#define FTS_TEST_CSV_BUF_SIZE	0x64000
 
 struct fts_test {
     struct fts_ts_data *ts_data;
@@ -461,7 +462,8 @@ struct fts_test {
     int basic_thr_count;              /* 0x98 */
     u8 reserved_9c[4];                /* 0x9c..0x9f */
     int *node_valid;
-    u8 reserved_a8[0x18];             /* 0xa8..0xbf */
+    u8 reserved_a8[0x10];             /* 0xa8..0xb7 */
+    char *csv_data_buffer;
     int csv_item_cnt;                 /* 0xc0 */
     int csv_item_sraw;                /* 0xc4 */
     int csv_item_scb;                 /* 0xc8 */
@@ -482,7 +484,7 @@ struct fts_test {
     struct fts_test_data testdata;    /* 0x3d8 (0x808) */
     char *testresult;                 /* 0xbe0 */
     int testresult_len;               /* 0xbe8 */
-    char *csv_data_buffer;            /* 0xbf0 */
+    u64 reserved_bf0[1];
     int result;                       /* 0xbf8 */
     int rawshift_pic_code;            /* 0xbfc 2=PASS 3=NG */
     int rawshift_pic_black_result;    /* 0xc00 */
@@ -548,6 +550,7 @@ _Static_assert(sizeof(struct fts_test) == FTS_TEST_SIZE, "fts_test total 0x13937
 _Static_assert(__builtin_offsetof(struct fts_test, node_valid_sc) == 0x90, "node_valid_sc@0x90");
 _Static_assert(__builtin_offsetof(struct fts_test, basic_thr_count) == 0x98, "basic_thr_count@0x98");
 _Static_assert(__builtin_offsetof(struct fts_test, csv_item_cnt) == 0xc0, "csv_item_cnt@0xc0");
+_Static_assert(__builtin_offsetof(struct fts_test, csv_data_buffer) == 0xb8, "csv_data_buffer@0xb8 (blob 0x1659c/0x18844)");
 _Static_assert(__builtin_offsetof(struct fts_test, csv_item_sraw) == 0xc4, "csv_item_sraw@0xc4");
 _Static_assert(__builtin_offsetof(struct fts_test, csv_item_scb) == 0xc8, "csv_item_scb@0xc8");
 _Static_assert(__builtin_offsetof(struct fts_test, csv_item_af_noise) == 0xd4, "csv_item_af_noise@0xd4");

@@ -86,7 +86,6 @@ static int fts_ts_resume(struct device *dev);
 #ifdef FTS_XIAOMI_TOUCHFEATURE
 int fts_ic_data_collect(char *buf, int *length);
 int fts_read_and_report_foddata(struct fts_ts_data *data);
-static void fts_game_mode_recovery(struct fts_ts_data *ts_data);
 static void fts_charger_status_recovery(struct fts_ts_data *ts_data);
 static void fts_fod_status_recovery(struct fts_ts_data *ts_data);
 static void fts_report_rate_recovery(struct fts_ts_data *ts_data);
@@ -305,13 +304,13 @@ void fts_tp_state_recovery(struct fts_ts_data *ts_data)
 	FTS_FUNC_ENTER();
 	/* wait tp stable */
 	fts_wait_tp_to_valid();
-	/* recover TP charger state 0x8B */
 	fts_charger_status_recovery(ts_data);
-	/* recover TP glove state 0xC0 */
-	/* recover TP cover state 0xC1 */
-	/*fts_ex_mode_recovery(ts_data);*/
+	/* recover TP glove state 0xC0 / cover state 0xC1 */
 	/* recover TP gesture state 0xD0 */
 	fts_gesture_recovery(ts_data);
+	if (ts_data->current_fps == 135)
+		fts_thp_ic_write_interfaces(SET_REPORT_RATE_TYPE,
+					    &ts_data->current_fps, 2);
 	/* recover TP report_rate state 0x92 */
 	fts_report_rate_recovery(ts_data);
 #ifdef FTS_XIAOMI_TOUCHFEATURE
@@ -323,9 +322,6 @@ void fts_tp_state_recovery(struct fts_ts_data *ts_data)
 				fts_touch_mode[__modes[__i]][GET_DEF_VALUE];
 	}
 	fts_update_touchmode_data(ts_data);
-	/* recover TP game mode state */
-	fts_game_mode_recovery(ts_data);
-	/* recover TP idle refresh state 0x8E */
 	fts_game_idle_high_refresh_recovery(ts_data);
 	/* recover TP fod state 0xCF */
 	fts_fod_status_recovery(ts_data);
@@ -443,31 +439,12 @@ void fts_hid2std(void)
         }
     }
 }
-static void fts_recover_sleep_from_gesture(struct fts_ts_data *data)
-{
-	int ret = 0;
-
-	FTS_FUNC_ENTER();
-	fts_irq_disable();
-	if (fts_data->irq_wake) {
-		disable_irq_wake(fts_data->irq);
-		fts_data->irq_wake = false;
-    }
-	ret = fts_write_reg(FTS_REG_POWER_MODE, FTS_REG_POWER_MODE_SLEEP);
-	if (ret < 0)
-		FTS_ERROR("set TP to sleep mode fail, ret=%d", ret);
-	FTS_FUNC_EXIT();
-}
 static void fts_recover_gesture_from_sleep(struct fts_ts_data *data)
 {
 	FTS_FUNC_ENTER();
 	fts_reset_proc(50);
 	fts_tp_state_recovery(data);
 	fts_irq_enable();
-	if (!fts_data->irq_wake) {
-		enable_irq_wake(fts_data->irq);
-		fts_data->irq_wake = true;
-	}
 	FTS_FUNC_EXIT();
 }
 
@@ -1994,6 +1971,72 @@ static int fts_pinctrl_select_spimode(struct fts_ts_data *ts)
 
 #endif /* FTS_PINCTRL_EN */
 
+static int fts_power_source_ctrl_simplify(struct fts_ts_data *ts_data, int enable)
+{
+	int ret = 0;
+
+	FTS_FUNC_ENTER();
+	if (enable) {
+		if (ts_data->power_disabled) {
+			if (!IS_ERR_OR_NULL(ts_data->avdd)) {
+				ret = regulator_enable(ts_data->avdd);
+				if (ret)
+					FTS_ERROR("enable avdd regulator failed,ret=%d", ret);	/* L1969 */
+				else
+					FTS_INFO("successs to enable avdd");			/* L1971 */
+			}
+			if (gpio_is_valid(ts_data->pdata->avdd_gpio)) {
+				struct gpio_desc *avdd_desc =
+					gpio_to_desc(ts_data->pdata->avdd_gpio);
+
+				if (avdd_desc)
+					gpiod_direction_output_raw(avdd_desc, 1);
+			}
+			usleep_range(3000, 3100);
+			if (!IS_ERR_OR_NULL(ts_data->iovdd)) {
+				ret = regulator_enable(ts_data->iovdd);
+				if (ret)
+					FTS_ERROR("enable iovdd regulator failed,ret=%d", ret);	/* L1981 */
+				else
+					FTS_INFO("successs to enable iovdd");			/* L1983 */
+			} else {
+				FTS_ERROR("failed to get iovdd regulator");
+			}
+			ts_data->power_disabled = false;
+		}
+	} else {
+		if (!ts_data->power_disabled) {
+			if (!IS_ERR_OR_NULL(ts_data->iovdd)) {
+				ret = regulator_disable(ts_data->iovdd);
+				if (ret)
+					FTS_ERROR("disable iovdd regulator failed,ret=%d", ret);	/* L1995 */
+				else
+					FTS_INFO("%s: successs to disable iovdd", __func__);	/* L1997 */
+			}
+			usleep_range(3000, 3100);
+			if (!IS_ERR_OR_NULL(ts_data->avdd)) {
+				ret = regulator_disable(ts_data->avdd);
+				if (ret)
+					FTS_ERROR("disable avdd regulator failed,ret=%d", ret);	/* L2007 */
+				else
+					FTS_INFO("successs to disable avdd");			/* L2009 */
+			}
+			if (gpio_is_valid(ts_data->pdata->avdd_gpio)) {
+				struct gpio_desc *avdd_desc =
+					gpio_to_desc(ts_data->pdata->avdd_gpio);
+
+				if (avdd_desc) {
+					gpiod_direction_output_raw(avdd_desc, 0);
+					FTS_INFO("disable avdd gpio");			/* L2011 */
+				}
+			}
+			ts_data->power_disabled = true;
+		}
+	}
+	FTS_FUNC_EXIT();
+	return ret;
+}
+
 static int fts_power_source_ctrl(struct fts_ts_data *ts_data, int enable)
 {
 	int ret = 0;
@@ -2001,117 +2044,44 @@ static int fts_power_source_ctrl(struct fts_ts_data *ts_data, int enable)
 	FTS_FUNC_ENTER();
 	if (enable) {
 		if (ts_data->power_disabled) {
-			FTS_DEBUG("regulator enable !");
+			FTS_INFO("regulator enable !");		/* L2026 */
 			gpio_direction_output(ts_data->pdata->reset_gpio, 0);
-			msleep(1);
-			if (ts_data->pinctrl && ts_data->pinctrl_dvdd_enable) {
-				ret = pinctrl_select_state(ts_data->pinctrl,
-				ts_data->pinctrl_dvdd_enable);
-				if (ret)
-					FTS_ERROR("%s: Failed to enable dvdd, error= %d\n", __func__, ret);
-				else
-					FTS_INFO("%s: successs to enable dvdd\n", __func__);
-			}
-			if (!IS_ERR_OR_NULL(ts_data->avdd)) {
-				ret = regulator_enable(ts_data->avdd);
-				if (ret)
-					FTS_ERROR("enable avdd regulator failed,ret=%d", ret);
-			}
-			if (gpio_is_valid(ts_data->pdata->avdd_gpio)) {
-				struct gpio_desc *avdd_desc =
-					gpio_to_desc(ts_data->pdata->avdd_gpio);
-
-				if (avdd_desc) {
-					ret = gpiod_direction_output_raw(avdd_desc, 1);
-					if (ret)
-						FTS_ERROR("enable avdd gpio failed,ret=%d", ret);
-				}
-			}
-			FTS_INFO("successs to enable avdd");
-			if (!IS_ERR_OR_NULL(ts_data->iovdd)) {
-				ret = regulator_enable(ts_data->iovdd);
-				if (ret)
-					FTS_ERROR("enable iovdd regulator failed,ret=%d", ret);
-			}
-			FTS_INFO("successs to enable iovdd");
-			if (!IS_ERR_OR_NULL(ts_data->iovdd_source)) {
-				ret = regulator_enable(ts_data->iovdd_source);
-				if (ret)
-					FTS_ERROR("enable iovdd_source regulator failed,ret=%d", ret);
-			}
-			if (!IS_ERR_OR_NULL(ts_data->avdd_source)) {
-				ret = regulator_enable(ts_data->avdd_source);
-				if (ret)
-					FTS_ERROR("enable avdd_source regulator failed,ret=%d", ret);
-			}
-			if (ts_data->pinctrl && ts_data->pinctrl_state_spimode) {
-				ret = pinctrl_select_state(ts_data->pinctrl,
-							   ts_data->pinctrl_state_spimode);
-				if (ret)
-					FTS_ERROR("Set pinctrl_spi_mode error:%d", ret);
-			}
+			usleep_range(2000, 2100);
+			ret = fts_power_source_ctrl_simplify(ts_data, ENABLE);
+			usleep_range(500, 510);
 			if (ts_data->pinctrl && ts_data->pinctrl_state_cs_spimode) {
 				ret = pinctrl_select_state(ts_data->pinctrl,
 							   ts_data->pinctrl_state_cs_spimode);
-				if (ret)
-					FTS_ERROR("Set pinctrl_cs_spi_mode error:%d", ret);
+				if (ret < 0)
+					FTS_ERROR("Set pinctrl_cs_spi_mode error:%d", ret);	/* L2036 */
 				else
-					FTS_INFO("Set pinctrl_cs_spi_mode sucesses.");
+					FTS_INFO("Set pinctrl_cs_spi_mode sucesses.");		/* L2038 */
+			} else {
+				ret = 0;
 			}
-			ts_data->power_disabled = false;
+		} else {
+			ret = 0;
 		}
 	} else {
+		fts_write_reg(SET_ID_G_HOST_RST_FLAG, 0x01);
+		msleep(20);
 		if (!ts_data->power_disabled) {
-			FTS_DEBUG("regulator disable !");
-			// for Preventing AVDD overvoltage during RST low
-			fts_write_reg(SET_ID_G_HOST_RST_FLAG, 0x01);
-			msleep(20);
+			FTS_INFO("regulator disable !");	/* L2047 */
 			gpio_direction_output(ts_data->pdata->reset_gpio, 0);
-			msleep(1);
-			if (gpio_is_valid(ts_data->pdata->avdd_gpio)) {
-				struct gpio_desc *avdd_desc =
-					gpio_to_desc(ts_data->pdata->avdd_gpio);
-
-				if (avdd_desc)
-					gpiod_direction_output_raw(avdd_desc, 0);
-			}
-			if (!IS_ERR_OR_NULL(ts_data->avdd)) {
-				ret = regulator_disable(ts_data->avdd);
-				if (ret)
-					FTS_ERROR("disable avdd regulator failed,ret=%d", ret);
-			}
-			if (ts_data->pinctrl && ts_data->pinctrl_dvdd_disable) {
-				ret = pinctrl_select_state(ts_data->pinctrl, ts_data->pinctrl_dvdd_disable);
-				if (ret) {
-					FTS_ERROR("%s: Failed to disable dvdd, error= %d\n",
-							__func__, ret);
-				} else
-					FTS_INFO("%s: successs to disable dvdd\n", __func__);
-			}
-			if (!IS_ERR_OR_NULL(ts_data->iovdd)) {
-				ret = regulator_disable(ts_data->iovdd);
-				if (ret)
-					FTS_ERROR("disable iovdd regulator failed,ret=%d", ret);
-			}
-			if (!IS_ERR_OR_NULL(ts_data->iovdd_source)) {
-				ret = regulator_disable(ts_data->iovdd_source);
-				if (ret)
-					FTS_ERROR("disable iovdd_source regulator failed,ret=%d", ret);
-			}
-			if (!IS_ERR_OR_NULL(ts_data->avdd_source)) {
-				ret = regulator_disable(ts_data->avdd_source);
-				if (ret)
-					FTS_ERROR("disable avdd_source regulator failed,ret=%d", ret);
-			}
+			usleep_range(2000, 2100);
 			if (ts_data->pinctrl && ts_data->pinctrl_state_cs_gpiomode) {
 				ret = pinctrl_select_state(ts_data->pinctrl,
 							   ts_data->pinctrl_state_cs_gpiomode);
-				if (ret)
-					FTS_ERROR("Set pinctrl_cs_gpio_mode error:%d", ret);
+				if (ret < 0)
+					FTS_ERROR("Set pinctrl_cs_gpio_mode error:%d", ret);	/* L2055 */
 				else
-					FTS_INFO("Set pinctrl_cs_gpio_mode sucesses.");
+					FTS_INFO("Set pinctrl_cs_gpio_mode sucesses.");		/* L2057 */
+			} else {
+				ret = 0;
 			}
-			ts_data->power_disabled = true;
+			fts_power_source_ctrl_simplify(ts_data, DISABLE);
+		} else {
+			ret = 0;
 		}
 	}
 	FTS_FUNC_EXIT();
@@ -2131,93 +2101,43 @@ static int fts_power_source_ctrl(struct fts_ts_data *ts_data, int enable)
 static int fts_power_source_init(struct fts_ts_data *ts_data)
 {
     int ret = 0;
-    struct fts_ts_platform_data *pdata = ts_data->pdata;
 
     FTS_FUNC_ENTER();
-    /* avdd */
-    if (pdata->avdd_reg_name != NULL && *pdata->avdd_reg_name != 0) {
-        ts_data->avdd = regulator_get(ts_data->dev, pdata->avdd_reg_name);
-        if (IS_ERR_OR_NULL(ts_data->avdd)) {
-            ret = PTR_ERR(ts_data->avdd);
+    ts_data->avdd = regulator_get(ts_data->dev, "avdd");
+    if (IS_ERR_OR_NULL(ts_data->avdd)) {
+        ret = PTR_ERR(ts_data->avdd);
+        ts_data->avdd = NULL;
+        FTS_ERROR("get avdd regulator failed,ret=%d", ret);
+        return ret;
+    }
+
+    if (regulator_count_voltages(ts_data->avdd) > 0) {
+        ret = regulator_set_voltage(ts_data->avdd, FTS_VTG_MIN_UV,
+                                    FTS_VTG_MAX_UV);
+        if (ret) {
+            FTS_ERROR("avdd regulator set_vtg failed ret=%d", ret);
+            regulator_put(ts_data->avdd);
             ts_data->avdd = NULL;
-            FTS_ERROR("get avdd regulator failed,ret=%d", ret);
             return ret;
         }
-
-        if (regulator_count_voltages(ts_data->avdd) > 0) {
-            ret = regulator_set_voltage(ts_data->avdd, FTS_VTG_MIN_UV,
-                                        FTS_VTG_MAX_UV);
-            if (ret) {
-                FTS_ERROR("avdd regulator set_vtg failed ret=%d", ret);
-                regulator_put(ts_data->avdd);
-                ts_data->avdd = NULL;
-                return ret;
-            }
-        }
     }
-    /* iovdd */
-    if (pdata->iovdd_reg_name != NULL && *pdata->iovdd_reg_name != 0) {
-        ts_data->iovdd = regulator_get(ts_data->dev, pdata->iovdd_reg_name);
-        if (IS_ERR_OR_NULL(ts_data->iovdd)) {
-            ret = PTR_ERR(ts_data->iovdd);
+
+    ts_data->iovdd = regulator_get(ts_data->dev, "iovdd");
+    if (IS_ERR_OR_NULL(ts_data->iovdd)) {
+        ret = PTR_ERR(ts_data->iovdd);
+        ts_data->iovdd = NULL;
+        FTS_ERROR("get iovdd regulator failed,ret=%d", ret);
+        return ret;
+    }
+
+    if (regulator_count_voltages(ts_data->iovdd) > 0) {
+        ret = regulator_set_voltage(ts_data->iovdd, FTS_I2C_VTG_MIN_UV,
+                                    FTS_I2C_VTG_MAX_UV);
+        if (ret) {
+            FTS_ERROR("iovdd regulator set_vtg failed ret=%d", ret);
+            regulator_put(ts_data->iovdd);
             ts_data->iovdd = NULL;
-            FTS_ERROR("get iovdd regulator failed,ret=%d", ret);
             return ret;
-        }
-
-        if (regulator_count_voltages(ts_data->iovdd) > 0) {
-            ret = regulator_set_voltage(ts_data->iovdd, FTS_I2C_VTG_MIN_UV,
-                                        FTS_I2C_VTG_MAX_UV);
-            if (ret) {
-                FTS_ERROR("iovdd regulator set_vtg failed ret=%d", ret);
-                regulator_put(ts_data->iovdd);
-                ts_data->iovdd = NULL;
-                return ret;
-            }
-        }
-    }
-
-    /* front supply for iovdd, not nessesary */
-    if (pdata->iovdd_source_reg_name != NULL && *pdata->iovdd_source_reg_name != 0) {
-        ts_data->iovdd_source = regulator_get(ts_data->dev, pdata->iovdd_source_reg_name);
-        if (IS_ERR_OR_NULL(ts_data->iovdd_source)) {
-            ret = PTR_ERR(ts_data->iovdd_source);
-            FTS_ERROR("get iovdd_source regulator failed,ret=%d", ret);
-            ts_data->iovdd_source = NULL;
-            return ret;
-        }
-
-        if (regulator_count_voltages(ts_data->iovdd_source) > 0) {
-            ret = regulator_set_voltage(ts_data->iovdd_source, 2704000,
-                                        3296000);
-            if (ret) {
-                FTS_ERROR("iovdd_source regulator set_vtg failed ret=%d", ret);
-                regulator_put(ts_data->iovdd_source);
-                ts_data->iovdd_source = NULL;
-                return ret;
-            }
-        }
-    }
-
-	/* front supply for avdd, not nessesary */
-    if (pdata->avdd_source_reg_name != NULL && *pdata->avdd_source_reg_name != 0) {
-        ts_data->avdd_source = regulator_get(ts_data->dev, pdata->avdd_source_reg_name);
-        if (IS_ERR_OR_NULL(ts_data->avdd_source)) {
-            ret = PTR_ERR(ts_data->avdd_source);
-            FTS_ERROR("get avdd_source regulator failed,ret=%d", ret);
-            ts_data->avdd_source = NULL;
-            return ret;
-        }
-
-        if (regulator_count_voltages(ts_data->avdd_source) > 0) {
-            ret = regulator_set_voltage(ts_data->avdd_source, 3400000,
-                                        3400000);
-            if (ret) {
-                FTS_ERROR("avdd_source regulator set_vtg failed ret=%d", ret);
-                regulator_put(ts_data->avdd_source);
-                ts_data->avdd_source = NULL;
-                return ret;
-            }
         }
     }
 
@@ -2237,13 +2157,16 @@ static int fts_power_source_init(struct fts_ts_data *ts_data)
     return ret;
 }
 
-static int fts_power_source_exit(struct fts_ts_data *ts_data)
+static int fts_power_source_exit(struct fts_ts_data *ts_data, int flag)
 {
 #if FTS_PINCTRL_EN
     fts_pinctrl_select_release(ts_data);
 #endif
 
-    fts_power_source_ctrl(ts_data, DISABLE);
+    if (flag)
+        fts_power_source_ctrl(ts_data, DISABLE);
+    else
+        fts_power_source_ctrl_simplify(ts_data, DISABLE);
 
     if (!IS_ERR_OR_NULL(ts_data->avdd)) {
         if (regulator_count_voltages(ts_data->avdd) > 0)
@@ -2255,18 +2178,6 @@ static int fts_power_source_exit(struct fts_ts_data *ts_data)
         if (regulator_count_voltages(ts_data->iovdd) > 0)
             regulator_set_voltage(ts_data->iovdd, 0, FTS_I2C_VTG_MAX_UV);
         regulator_put(ts_data->iovdd);
-    }
-
-    if (!IS_ERR_OR_NULL(ts_data->iovdd_source)) {
-        if (regulator_count_voltages(ts_data->iovdd_source) > 0)
-            regulator_set_voltage(ts_data->iovdd_source, 0, FTS_VTG_MAX_UV);
-        regulator_put(ts_data->iovdd_source);
-    }
-
-    if (!IS_ERR_OR_NULL(ts_data->avdd_source)) {
-        if (regulator_count_voltages(ts_data->avdd_source) > 0)
-            regulator_set_voltage(ts_data->avdd_source, 0, 3400000);
-        regulator_put(ts_data->avdd_source);
     }
 
     return 0;
@@ -2410,42 +2321,6 @@ static int fts_parse_dt(struct device *dev, struct fts_ts_platform_data *pdata)
                  pdata->key_x_coords[2], pdata->key_y_coords[2]);
     }
 
-    /* regulator info */
-    ret = of_property_read_string(np, "focaltech,iovdd_source-name", &name);
-    if (ret < 0) {
-        FTS_ERROR("focaltech,iovdd_source-name undefined");
-        pdata->iovdd_source_reg_name = NULL;
-    } else
-        pdata->iovdd_source_reg_name = name;
-
-    ret = of_property_read_string(np, "focaltech,avdd_source-name", &name);
-    if (ret < 0) {
-        FTS_ERROR("focaltech,avdd_source-name undefined");
-        pdata->avdd_source_reg_name = NULL;
-    } else
-        pdata->avdd_source_reg_name = name;
-
-    pdata->avdd_gpio = of_get_named_gpio(np, "focaltech,avdd-gpio", 0);
-    if (gpio_is_valid(pdata->avdd_gpio))
-        FTS_INFO("get avdd-gpio[%d] from dt", pdata->avdd_gpio);
-    else
-        FTS_ERROR("can't find avdd-gpio, use other power supply");
-
-    ret = of_property_read_string(np, "focaltech,iovdd-name", &name);
-    if (ret < 0) {
-        FTS_ERROR("focaltech,iovdd-name undefined");
-        pdata->iovdd_reg_name = NULL;
-    } else
-        pdata->iovdd_reg_name = name;
-
-    ret = of_property_read_string(np, "focaltech,avdd-name", &name);
-    if (ret < 0) {
-        FTS_INFO("focaltech,avdd-name undefined, fallback to dummy avdd regulator");
-        pdata->avdd_reg_name = "avdd";
-    } else
-        pdata->avdd_reg_name = name;
-
-    /* reset, irq gpio info */
     pdata->reset_gpio = of_get_named_gpio(np, "focaltech,reset-gpio", 0);
     if (pdata->reset_gpio < 0)
         FTS_ERROR("Unable to get reset_gpio");
@@ -2453,8 +2328,22 @@ static int fts_parse_dt(struct device *dev, struct fts_ts_platform_data *pdata)
     pdata->irq_gpio = of_get_named_gpio(np, "focaltech,irq-gpio", 0);
     if (pdata->irq_gpio < 0)
         FTS_ERROR("Unable to get irq_gpio");
-	else
-		pdata->irq_gpio_flags = IRQF_TRIGGER_FALLING | IRQF_ONESHOT;
+
+    pdata->avdd_gpio = of_get_named_gpio(np, "focaltech,avdd-gpio", 0);
+    if (gpio_is_valid(pdata->avdd_gpio))
+        FTS_INFO("get avdd-gpio[%d] from dt", pdata->avdd_gpio);
+    else
+        FTS_ERROR("can't find avdd-gpio, use other power supply");
+
+    ret = of_property_read_string(np, "focaltech,avdd-name", &name);
+    if (ret == 0)
+        FTS_INFO("avdd name from dt: %s", name);
+    pdata->avdd_reg_name = (ret == 0) ? name : "avdd";
+
+    ret = of_property_read_string(np, "focaltech,iovdd-name", &name);
+    if (ret == 0)
+        FTS_INFO("iovdd name from dt: %s", name);
+    pdata->iovdd_reg_name = (ret == 0) ? name : "iovdd";
 
     ret = of_property_read_u32(np, "focaltech,super-resolution-factors", &temp_val);
     if (ret < 0) {
@@ -2568,7 +2457,7 @@ hardware_operation_t hardware_operation;
 hardware_param_t hardware_param;
 /*static struct xiaomi_touch_interface xiaomi_touch_interfaces;*/
 
-static void fts_update_gesture_state(struct fts_ts_data *ts_data, int bit, bool enable)
+static noinline void fts_update_gesture_state(struct fts_ts_data *ts_data, int bit, bool enable)
 {
 	u8 cmd_shift = 0;
 	if (bit == GESTURE_DOUBLETAP)
@@ -3109,7 +2998,6 @@ static void fts_ic_switch_mode(u8 _gesture_type)
 	struct fts_ts_data *ts_data = fts_data;
 	int value = 0;
 	static u8 last_gesture_type = 0;
-	static u8 last_sensor_tap_status = 0;
 
 #if IS_ENABLED(CONFIG_MITEE_TUI_SUPPORT)
 	if (atomic_read(&ts_data->tui_process)) {
@@ -3127,83 +3015,45 @@ static void fts_ic_switch_mode(u8 _gesture_type)
 		fts_scp_tp_ipi_send(5, scp_gesture_type,
 				driver_get_touch_mode_common(TOUCH_ID, Touch_Nonui_Mode), 0);
 	}
-	ts_data->fod_status = driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_10);
-	ts_data->aod_status = driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_11);
-	ts_data->doubletap_status = driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_14);
-	ts_data->sensor_tap_status = driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_44);
-	FTS_INFO("fod_status:%d, doubletap_status:%d, aod_status:%d, sensor_tap_status:%d", ts_data->fod_status, ts_data->doubletap_status, ts_data->aod_status, ts_data->sensor_tap_status);
-
 	if ((_gesture_type & GESTURE_SINGLETAP_EVENT) || (last_gesture_type & GESTURE_SINGLETAP_EVENT)) { /* DATA_MODE_11 */
-		value = _gesture_type & GESTURE_SINGLETAP_EVENT;
+		value = driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_11);
+		FTS_INFO("Mode:AOD  aod_status = %d", value);
 		if ((_gesture_type & GESTURE_SINGLETAP_EVENT) ^ (last_gesture_type & GESTURE_SINGLETAP_EVENT)) {/* when aod gesture state change */
-			FTS_DEBUG("need to update aod status, value = %d", value);
+			FTS_DEBUG("need to update aod status");
 			fts_update_gesture_state(ts_data, GESTURE_AOD, value != 0 ? true : false);
 		}
 	}
 
 	if ((_gesture_type & GESTURE_DOUBLETAP_EVENT) || (last_gesture_type & GESTURE_DOUBLETAP_EVENT)) { /* DATA_MODE_14 */
-		value = _gesture_type & GESTURE_DOUBLETAP_EVENT;
+		value = driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_14);
+		FTS_INFO("Mode:DoubleClick  double_status = %d", value);
 		if ((_gesture_type & GESTURE_DOUBLETAP_EVENT) ^ (last_gesture_type & GESTURE_DOUBLETAP_EVENT)) {/* when double tap gesture state change */
 			FTS_DEBUG("need to update double tap status");
 			fts_update_gesture_state(fts_data, GESTURE_DOUBLETAP, value != 0 ? true : false);
-			/* when doubletap turn off, turn off sehsor tap */
-			if (ts_data->sensor_tap_status && value == 0) {
-				FTS_INFO("turn off sensor tap status");
-				ts_data->sensor_tap_status = 0;
-				fts_update_gesture_state(fts_data, GESTURE_WEAK_DOUBLETAP, false);
-				last_sensor_tap_status = ts_data->sensor_tap_status;
-			}
-		}
-	}
-
-	if (ts_data->sensor_tap_status ^ last_sensor_tap_status) {/* when sensor tap gesture state change */
-		FTS_DEBUG("need to update sensor tap status");
-		/* only enable sensor tap when doubletap enabled */
-		if (ts_data->doubletap_status) {
-			fts_update_gesture_state(fts_data, GESTURE_WEAK_DOUBLETAP, ts_data->sensor_tap_status != 0 ? true : false);
-			last_sensor_tap_status = ts_data->sensor_tap_status;
-		} else {
-			if (!ts_data->sensor_tap_status) {
-				fts_update_gesture_state(fts_data, GESTURE_WEAK_DOUBLETAP, false);
-				last_sensor_tap_status = ts_data->sensor_tap_status;
-			} else {
-				FTS_INFO("skip update sensor tap status");
-				return;
-			}
 		}
 	}
 
 	if ((_gesture_type & GESTURE_LONGPRESS_EVENT) || (last_gesture_type & GESTURE_LONGPRESS_EVENT)) { /* Touch_Fod_Mode */
-		value = _gesture_type & GESTURE_LONGPRESS_EVENT;
-		if ((_gesture_type & GESTURE_LONGPRESS_EVENT) ^ (last_gesture_type & GESTURE_LONGPRESS_EVENT)) {/* when FOD state change */
-			FTS_DEBUG("need to update fod status");
-			fts_update_gesture_state(ts_data, GESTURE_FOD, value != 0 ? true : false);
-		}
-	}
-
-	/* change IC status when suspended */
-	if (ts_data->suspended) {
-		// sleep -> gesture
-		if (ts_data->poweroff_on_sleep && ts_data->gesture_support) {
-			fts_recover_gesture_from_sleep(ts_data);
-			ts_data->poweroff_on_sleep = false;
-			if (!fts_scp_tp_mistouch_close &&
-			    (fts_scp_tp_param.param0 == 2 || fts_scp_tp_param.param0 == 4)) {
-				FTS_INFO("sleep_to_gesture, switch to scp");
-				fts_scp_tp_switch(1);
-			}
-		} else if (!ts_data->poweroff_on_sleep && !ts_data->gesture_support) {
-		// gesture -> sleep
-			fts_recover_sleep_from_gesture(ts_data);
-			ts_data->poweroff_on_sleep = true;
-		} else if (!ts_data->poweroff_on_sleep && ts_data->gesture_support) {
-		// gesture -> gesture
-			fts_write_reg(FTS_GESTURE_CTRL, ts_data->gesture_cmd);
-			if (ts_data->fod_status) {
-				if (ts_data->gesture_status & (1 << GESTURE_FOD))
+		value = driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_10);
+		FTS_INFO("Mode:FOD  fod_status = %d", value);
+		if (_gesture_type & GESTURE_LONGPRESS_EVENT) {
+			ts_data->gesture_support = ENABLE;
+			if (!ts_data->finger_in_fod && !value) {
+				fts_fod_reg_write(FTS_REG_GESTURE_FOD_ON, false);
+			} else if (value == 1) {
+				if (ts_data->poweroff_on_sleep) {
+					fts_recover_gesture_from_sleep(ts_data);
+					ts_data->poweroff_on_sleep = false;
+					if (!fts_scp_tp_mistouch_close &&
+					    (fts_scp_tp_param.param0 == 2 || fts_scp_tp_param.param0 == 4)) {
+						FTS_INFO("sleep_to_gesture, switch to scp");
+						fts_scp_tp_switch(1);
+					}
+				} else {
 					fts_fod_recovery();
-				else
-					fts_fod_reg_write(FTS_REG_GESTURE_FOD_ON, false);
+				}
+			} else if (value == 2) {
+				fts_fod_recovery();
 			}
 		}
 	}
@@ -3213,152 +3063,63 @@ static void fts_ic_switch_mode(u8 _gesture_type)
 
 static void fts_game_mode_update(long mode_update_flag, int mode_value[DATA_MODE_45])
 {
-	{
-		int __i;
-		for (__i = 0; __i <= DATA_MODE_8 && __i < FTS_TOUCH_MODE_MAX; __i++) {
-			int __v = mode_value[__i];
-			fts_touch_mode[__i][SET_CUR_VALUE] = __v;
-			if (__v > fts_touch_mode[__i][GET_MAX_VALUE])
-				fts_touch_mode[__i][SET_CUR_VALUE] = fts_touch_mode[__i][GET_MAX_VALUE];
-			else if (__v < fts_touch_mode[__i][GET_MIN_VALUE])
-				fts_touch_mode[__i][SET_CUR_VALUE] = fts_touch_mode[__i][GET_MIN_VALUE];
-		}
-	}
-
-	int mode = 0;
-	s32 temp_value = 0;
+	int temp_value = 0;
 	int ret = 0;
-	u8 cmd[7] = {0xC1, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
-	int i = 0;
+	int __i;
 
 	if (!mode_update_flag) {
 		FTS_INFO("no need update mode value");
 		return;
 	}
-	if (fts_data && fts_data->suspended) {
-		FTS_INFO("tp is suspend, skip game_mode_update: mode_update_flag = %ld", mode_update_flag);
-		return;
-	}
 
-#if defined(CONFIG_PM) && FTS_PATCH_COMERR_PM
-	if (fts_data && fts_data->pm_suspend) {
-		FTS_ERROR("SYSTEM is in suspend mode, don't set touch mode data");
-		return;
-	}
-#endif
-
-	pm_stay_awake(fts_data->dev);
-	mutex_lock(&fts_data->cmd_update_mutex);
-
-#ifdef TOUCH_THP_SUPPORT
 	if (fts_data->enable_touch_raw) {
-		temp_value = driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_0);
-		FTS_INFO("game mode status: %s   %d", temp_value ? "ON" : "OFF", temp_value);
+		temp_value = mode_value[DATA_MODE_0];
 		ret = fts_thp_ic_write_interfaces(SET_GAME_MODE_EN_TYPE, &temp_value, 1);
-		if (ret < 0) {
-			FTS_ERROR("failed to send game mode: %d, addr:%d, ret=%d", temp_value, SET_GAME_MODE_EN_TYPE, ret);
-		}
-		mutex_unlock(&fts_data->cmd_update_mutex);
-		pm_relax(fts_data->dev);
+		if (ret < 0)
+			FTS_ERROR("failed to send game mode: %d", temp_value);	/* L2474 */
+		else
+			FTS_INFO("game mode status: %s   %d",
+				 temp_value ? "ON" : "OFF", temp_value);	/* L2473 */
+		fts_thp_ic_write_interfaces(SET_REPORT_RATE_TYPE,
+					    &fts_data->current_fps, 2);
 		return;
 	}
-#endif
 
-	// addr:0xC1, cmd 7, mode 0~6
-	for (i = 0; i <= DATA_MODE_6; i++) {
-		switch (i) {
-		case DATA_MODE_0:
-			temp_value = mode_value[DATA_MODE_0];
-			cmd[1] = (u8)(temp_value);
-			FTS_INFO("DATA_MODE_0, value=%d, cmd=%d", temp_value, cmd[1]);
-			break;
-		case DATA_MODE_1:
-			temp_value = mode_value[DATA_MODE_1];
-			cmd[2] = (u8)(temp_value ? 30 : 3);
-			FTS_INFO("DATA_MODE_1, value=%d, cmd=%d", temp_value, cmd[2]);
-			break;
-		case DATA_MODE_2:
-			temp_value = mode_value[DATA_MODE_2];
-			cmd[4] = (u8)(*(fts_data->pdata->touch_range_array + temp_value - 1));
-			FTS_INFO("DATA_MODE_2, value=%d, cmd=%d", temp_value, cmd[4]);
-			break;
-		case DATA_MODE_3:
-			temp_value = mode_value[DATA_MODE_3];
-			cmd[3] = (u8)(*(fts_data->pdata->touch_range_array + temp_value - 1));
-			FTS_INFO("DATA_MODE_3, value=%d, cmd=%d", temp_value, cmd[3]);
-			break;
-		case DATA_MODE_4:
-			temp_value = mode_value[DATA_MODE_4];
-			cmd[5] = (u8)(*(fts_data->pdata->touch_range_array + temp_value - 1));
-			FTS_INFO("DATA_MODE_4, value=%d, cmd=%d", temp_value, cmd[5]);
-			break;
-		case DATA_MODE_5:
-			temp_value = mode_value[DATA_MODE_5];
-			cmd[6] = (u8)(*(fts_data->pdata->touch_range_array + temp_value - 1));
-			FTS_INFO("DATA_MODE_5, value=%d, cmd=%d", temp_value, cmd[6]);
-			break;
-		case DATA_MODE_6:
-			temp_value = mode_value[DATA_MODE_0];
-			cmd[1] = (u8)(temp_value);
-			temp_value = mode_value[DATA_MODE_1];
-			cmd[2] = (u8)(temp_value ? 30 : 3);
-			if (mode_update_flag & (1 << DATA_MODE_6)) {
-				temp_value = mode_value[DATA_MODE_6];
-				cmd[3] = (u8)(*(fts_data->pdata->touch_expert_array + (temp_value - 1) * 4));
-				cmd[4] = (u8)(*(fts_data->pdata->touch_expert_array + (temp_value - 1) * 4 + 1));
-				cmd[5] = (u8)(*(fts_data->pdata->touch_expert_array + (temp_value - 1) * 4 + 2));
-				cmd[6] = (u8)(*(fts_data->pdata->touch_expert_array + (temp_value - 1) * 4 + 3));
-				FTS_INFO("DATA_MODE_6, value=%d, cmd=%*ph", temp_value, 7, cmd);
-			}
-			break;
-		default:
-			FTS_ERROR("not support mode, mode(%d)", i);
-			break;
-		}
-	}
-	ret = fts_write(cmd, sizeof(cmd));
-	if (ret < 0) {
-		FTS_ERROR("write game mode parameter failed\n");
+	fts_data->is_expert_mode =
+		(mode_update_flag & (1L << DATA_MODE_6)) ? true : false;
+	if (fts_data->is_expert_mode)
+		FTS_INFO("Enter Mode:Expert_Mode");
+
+	if (mode_value[DATA_MODE_0] == 1) {
+		FTS_INFO("Mode:Game_Mode  Game_Mode_status = 1");
+		fts_data->current_fps = 240;
+		FTS_INFO("on: %d, set Report_Rate_status:%s", 1, "240HZ");	/* L2803 */
+		ret = fts_thp_ic_write_interfaces(SET_REPORT_RATE_TYPE,
+						  &fts_data->current_fps, 2);
+		if (ret < 0)
+			FTS_ERROR("failed send report rate cmd to switch Report_Rate to 240HZ, ret=%d",
+				  ret);				/* L2818 */
 	} else {
-		FTS_INFO("update game mode cmd: %02X,%02X,%02X,%02X,%02X,%02X,%02X",
-				cmd[0], cmd[1], cmd[2], cmd[3], cmd[4], cmd[5], cmd[6]);
-	}
-	// addr:0x8d, mode:7
-	if (mode_update_flag & (1 << DATA_MODE_7)) {
-		temp_value = mode_value[DATA_MODE_7];
-		ret = fts_write_reg(FTS_REG_EDGE_FILTER_LEVEL, temp_value);
-		if (ret < 0) {
-			FTS_ERROR("write DATA_MODE_7 mode:%d reg failed", mode);
-		} else {
-			FTS_INFO("write DATA_MODE_7 value: %d, addr:0x%02X",
-				temp_value, FTS_REG_EDGE_FILTER_LEVEL);
-		}
-	}
-	// addr:0x8c mode 8
-	if (mode_update_flag & (1 << DATA_MODE_8)) {
-		temp_value = mode_value[DATA_MODE_8];
-		if (PANEL_ORIENTATION_DEGREE_90 == temp_value) {
-			if (!!mode_value[DATA_MODE_0])
-				temp_value = GAME_ORIENTATION_90;
-			else
-				temp_value = NORMAL_ORIENTATION_90;
-		} else if (PANEL_ORIENTATION_DEGREE_270 == temp_value) {
-			if (!!mode_value[DATA_MODE_0]) 
-				temp_value = GAME_ORIENTATION_270;
-			else
-				temp_value = NORMAL_ORIENTATION_270;
-		} else
-			temp_value = ORIENTATION_0_OR_180;
-		ret = fts_write_reg(FTS_REG_ORIENTATION, temp_value);
-		if (ret < 0) {
-			FTS_ERROR("write DATA_MODE_8 mode:%d reg failed", mode);
-		}
-		FTS_INFO("DATA_MODE_8 change to %d(addr:%02x), gamemode:%d", 
-						temp_value, FTS_REG_ORIENTATION, !!mode_value[DATA_MODE_0]);
+		fts_data->current_fps = 135;
+		FTS_INFO("on: %d, set Report_Rate_status:%s", 0, "135HZ");	/* L2803 */
+		ret = fts_thp_ic_write_interfaces(SET_REPORT_RATE_TYPE,
+						  &fts_data->current_fps, 2);
+		if (ret < 0)
+			FTS_ERROR("failed send report rate cmd to switch Report_Rate to 135HZ, ret=%d",
+				  ret);				/* L2809 */
 	}
 
-	mutex_unlock(&fts_data->cmd_update_mutex);
-	pm_relax(fts_data->dev);
+	for (__i = 0; __i <= DATA_MODE_8 && __i < FTS_TOUCH_MODE_MAX; __i++) {
+		int __v = mode_value[__i];
+
+		fts_touch_mode[__i][SET_CUR_VALUE] = __v;
+		if (__v > fts_touch_mode[__i][GET_MAX_VALUE])
+			fts_touch_mode[__i][SET_CUR_VALUE] = fts_touch_mode[__i][GET_MAX_VALUE];
+		else if (__v < fts_touch_mode[__i][GET_MIN_VALUE])
+			fts_touch_mode[__i][SET_CUR_VALUE] = fts_touch_mode[__i][GET_MIN_VALUE];
+	}
+
+	fts_update_touchmode_data(fts_data);
 }
 
 int fts_enable_touch_raw(int en)
@@ -3456,7 +3217,7 @@ static void fts_charger_status_recovery(struct fts_ts_data *ts_data)
 
 static void fts_game_idle_high_refresh_recovery(struct fts_ts_data *ts_data)
 {
-	if (driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_0)) {
+	if (ts_data->gamemode_enabled) {
 		FTS_DEBUG("%s, gamemode enabled, recover game_idle_high_refresh\n", __func__);
 		fts_write_reg(0x8E, true);
 	}
@@ -3482,15 +3243,6 @@ static void fts_fod_status_recovery(struct fts_ts_data *ts_data)
 		}
 		fts_fod_reg_write(FTS_REG_GESTURE_FOD_ON, true);
 	}
-}
-
-static void fts_game_mode_recovery(struct fts_ts_data *ts_data)
-{
-	/*use default value*/
-	// touch_mode[DATA_MODE_0][GET_CUR_VALUE] = touch_mode[DATA_MODE_0][GET_DEF_VALUE];
-	// touch_mode[DATA_MODE_8][GET_CUR_VALUE] = touch_mode[DATA_MODE_8][GET_DEF_VALUE];
-	// touch_mode[DATA_MODE_7][GET_CUR_VALUE] = touch_mode[DATA_MODE_7][GET_DEF_VALUE];
-	FTS_ERROR("this is null !!!!!");
 }
 
 static void fts_init_touchmode_data(struct fts_ts_data *ts_data)
@@ -4777,7 +4529,7 @@ if (ts_data->fts_tp_class == NULL) {
 err_irq_req:
 #if FTS_POWER_SOURCE_CUST_EN
 err_power_init:
-	fts_power_source_exit(ts_data);
+	fts_power_source_exit(ts_data, 1);
 #endif
 	if (gpio_is_valid(ts_data->pdata->reset_gpio))
 		gpio_free(ts_data->pdata->reset_gpio);
@@ -4854,7 +4606,7 @@ static int fts_ts_remove_entry(struct fts_ts_data *ts_data)
         gpio_free(ts_data->pdata->irq_gpio);
 
 #if FTS_POWER_SOURCE_CUST_EN
-    fts_power_source_exit(ts_data);
+    fts_power_source_exit(ts_data, 0);
 #endif
 
     kfree_safe(ts_data->touch_buf);

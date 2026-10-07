@@ -28,8 +28,6 @@
 #include <linux/input/mt.h>
 #include "goodix_ts_core.h"
 
-
-
 #define TYPE_B_PROTOCOL
 
 #define GOODIX_GESTURE_TYPE_LEN     32
@@ -38,7 +36,6 @@
 #define GOODIX_GESTURE_FOD_DOWN     0x46
 #define GOODIX_GESTURE_FOD_UP       0x55
 #define GOODIX_GESTURE_FOD_OFFSET   17
-
 
 static bool module_initialized;
 
@@ -153,7 +150,7 @@ int goodix_gesture_ist(struct goodix_ts_core *cd)
 		fody = gesture_data[10] | (gesture_data[11] << 8);
 		fodx *= cd->board_data.super_resolution_factor;
 		fody *= cd->board_data.super_resolution_factor;
-		ts_info("gesture coordinate fodx: %d, fody: %d, fod_id: %d, overlay_area: %d",
+		ts_debug("gesture coordinate fodx: %d, fody: %d, fod_id: %d, overlay_area: %d",
 					fodx, fody, fod_id, overlay_area);
 #ifdef TYPE_B_PROTOCOL
 		input_mt_slot(cd->input_dev, fod_id);
@@ -265,8 +262,11 @@ int gsx_gesture_before_suspend(struct goodix_ts_core *cd)
 		ts_info("enter gesture mode");
 
 	cd->work_status = TP_GESTURE;
-	hw_ops->irq_enable(cd, true);
-	enable_irq_wake(cd->irq);
+	if (goodix_scp_tp_mistouch_close) {
+		ts_info("enable AP gesture irq");
+		hw_ops->irq_enable(cd, true);
+		enable_irq_wake(cd->irq);
+	}
 
 	return EVT_CANCEL_SUSPEND;
 }

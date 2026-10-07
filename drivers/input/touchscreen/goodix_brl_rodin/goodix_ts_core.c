@@ -45,7 +45,7 @@
 #define PINCTRL_STATE_SUSPEND		"pmx_ts_suspend"
 #define PINCTRL_STATE_BOOT			"pmx_ts_boot"
 
-#define HTC_PROJECT_CFG_NAME		"warsaw_gtp_thp_config.ini"
+#define HTC_PROJECT_CFG_NAME		"rodin_gtp_thp_config.ini"
 
 #ifdef CONFIG_TOUCH_BOOST
 #define EVENT_INPUT 0x1
@@ -852,6 +852,7 @@ static ssize_t goodix_ts_debug_log_store(struct device *dev,
 	debug_log_level = buf[0] - '0';
 	if (!goodix_scp_tp_mistouch_close)
 		scp_tp_ipi_send(6, debug_log_level, 0, 0);
+	ts_info("scp set log level = %d", debug_log_level);
 	return count;
 }
 
@@ -1738,8 +1739,7 @@ static irqreturn_t goodix_ts_threadirq_func(int irq, void *data)
 		goodix_sched_sethigh(current);
 
 		core_data->irq_priority_high = true;
-		ts_info("set goodix_irq priority high, cpu affinity: %d",
-			current->nr_cpus_allowed);
+		ts_info("set goodix_irq priority");
 	}
 
 	ts_esd->irq_status = true;
@@ -1791,12 +1791,11 @@ static irqreturn_t goodix_ts_threadirq_func(int irq, void *data)
 			lpm_disable_for_dev(false, EVENT_INPUT);
 #endif
 			cpu_latency_qos_remove_request(&core_data->pm_qos_req_irq);
-			pm_relax(core_data->bus->dev);
-			return IRQ_HANDLED;
+				pm_relax(core_data->bus->dev);
+				return IRQ_HANDLED;
+			}
 		}
-		ts_info("gesture_ist not cancel, ret=%d, continu", ret);
-	}
-	mutex_unlock(&goodix_modules.mutex);
+		mutex_unlock(&goodix_modules.mutex);
 
 	/* read touch data from touch device */
 	ret = hw_ops->event_handler(core_data, ts_event);
@@ -1814,8 +1813,6 @@ static irqreturn_t goodix_ts_threadirq_func(int irq, void *data)
 		if (ts_event->event_type == EVENT_REQUEST) {
 			goodix_ts_request_handle(core_data, ts_event);
 		}
-	} else {
-		ts_info("event_handler failed, ret=%d", ret);
 	}
 
 	ts_event->retry = 0;
@@ -1881,14 +1878,11 @@ static int goodix_ts_power_init(struct goodix_ts_core *core_data)
 			core_data->avdd = NULL;
 			return ret;
 		}
-        //avdd voltage set at pineapple-regulators.dtsi, L14B
-		/*
-		ret = regulator_set_voltage(core_data->avdd, 3200000, 3200000);
+		ret = regulator_set_voltage(core_data->avdd, 3300000, 3300000);
 		if (ret < 0) {
 			ts_err("set avdd voltage failed");
 			return ret;
 		}
-		*/
 	} else {
 		ts_info("Avdd name is NULL");
 	}
@@ -1901,17 +1895,15 @@ static int goodix_ts_power_init(struct goodix_ts_core *core_data)
 			ts_err("Failed to get regulator iovdd:%d", ret);
 			core_data->iovdd = NULL;
 		}
-		//iovdd voltage set at pineapple-regulators.dtsi, L12B
-		/*
 		ret = regulator_set_voltage(core_data->iovdd, 1800000, 1800000);
 		if (ret < 0) {
 			ts_err("set iovdd voltage failed");
 			return ret;
 		}
-		*/
 	} else {
 		ts_info("iovdd name is NULL");
 	}
+	ts_info("iovdd end.");
 
 	return ret;
 }
@@ -1950,34 +1942,23 @@ static int goodix_ts_pinctrl_init(struct goodix_ts_core *core_data)
 		ts_err("Failed to get pinctrl state:%s, r:%d",
 				PINCTRL_STATE_SUSPEND, r);
 		core_data->pin_sta_suspend = NULL;
+		goto exit_pinctrl_put;
+	}
+
 	core_data->pin_sta_touch_mode_ap = pinctrl_lookup_state(core_data->pinctrl,
 				"touch_mode_ap");
 	if (IS_ERR_OR_NULL(core_data->pin_sta_touch_mode_ap)) {
 		r = PTR_ERR(core_data->pin_sta_touch_mode_ap);
-		ts_err("Failed to get touch_mode_ap pinstate, r=%d", r);
+		ts_err("Failed to get pinctrl state:%s, r:%d", "touch_mode_ap", r);
 		core_data->pin_sta_touch_mode_ap = NULL;
+		goto exit_pinctrl_put;
 	}
 	core_data->pin_sta_touch_mode_scp = pinctrl_lookup_state(core_data->pinctrl,
 				"touch_mode_scp");
 	if (IS_ERR_OR_NULL(core_data->pin_sta_touch_mode_scp)) {
 		r = PTR_ERR(core_data->pin_sta_touch_mode_scp);
-		ts_err("Failed to get touch_mode_scp pinstate, r=%d", r);
+		ts_err("Failed to get pinctrl state:%s, r:%d", "touch_mode_scp", r);
 		core_data->pin_sta_touch_mode_scp = NULL;
-	}
-	core_data->pin_sta_touch_mode_ap = pinctrl_lookup_state(core_data->pinctrl,
-				"touch_mode_ap");
-	if (IS_ERR_OR_NULL(core_data->pin_sta_touch_mode_ap)) {
-		r = PTR_ERR(core_data->pin_sta_touch_mode_ap);
-		ts_err("Failed to get touch_mode_ap pinstate, r=%d", r);
-		core_data->pin_sta_touch_mode_ap = NULL;
-	}
-	core_data->pin_sta_touch_mode_scp = pinctrl_lookup_state(core_data->pinctrl,
-				"touch_mode_scp");
-	if (IS_ERR_OR_NULL(core_data->pin_sta_touch_mode_scp)) {
-		r = PTR_ERR(core_data->pin_sta_touch_mode_scp);
-		ts_err("Failed to get touch_mode_scp pinstate, r=%d", r);
-		core_data->pin_sta_touch_mode_scp = NULL;
-	}
 		goto exit_pinctrl_put;
 	}
 
@@ -1985,8 +1966,9 @@ static int goodix_ts_pinctrl_init(struct goodix_ts_core *core_data)
 				"pmx_gt_spi_mode");
 	if (IS_ERR_OR_NULL(core_data->pin_sta_spi_mode)) {
 		r = PTR_ERR(core_data->pin_sta_spi_mode);
-		ts_err("Failed to get pinctrl state:%s, r:%d", "pmx_gt_spi_mode", r);
+		ts_err("Failed to get %s, r: %d", "pmx_gt_spi_mode", r);
 		core_data->pin_sta_spi_mode = NULL;
+		goto exit_pinctrl_put;
 	}
 	ts_info("success get pinctrl state");
 
@@ -2537,7 +2519,7 @@ static int goodix_htc_ic_setModeValue(common_data_t *common_data)
 	int ret = 0;
 	bool flag = false;
 
-	ts_info("setModeValue in, cmd = %d, mode = %d, addr = 0x%x", common_data->cmd, common_data->mode, addr);
+	ts_debug("setModeValue in, cmd = %d, mode = %d, addr = 0x%x", common_data->cmd, common_data->mode, addr);
 	if (!goodix_core_data) {
 		ts_err("not inited");
 		return -EFAULT;
@@ -2563,7 +2545,7 @@ static int goodix_htc_ic_setModeValue(common_data_t *common_data)
 		ts_err("failed write addr(%x) data 0x%*ph", addr,
 			data_len, data_buf);
 	}
-	ts_info("setModeValue out, cmd = %d, mode = %d, value:0x%*ph", common_data->cmd, common_data->mode, data_len, data_buf);
+	ts_debug("setModeValue out, cmd = %d, mode = %d, value:0x%*ph", common_data->cmd, common_data->mode, data_len, data_buf);
 	return 0;
 }
 
@@ -2880,11 +2862,10 @@ static int goodix_ts_resume(struct goodix_ts_core *core_data)
 	}
 	mutex_unlock(&goodix_modules.mutex);
 
-out:
-	core_data->work_status = TP_NORMAL;
-	enable_temperature_detection_func(TOUCH_ID, true);
-	goodix_set_thermal_temp(0, true);
-
+	out:
+		core_data->work_status = TP_NORMAL;
+		enable_temperature_detection_func(TOUCH_ID, true);
+	
 #if defined(TOUCH_THP_SUPPORT) && defined(TOUCH_DUMP_TIC_SUPPORT)
 	goodix_reset_ic_dump_state(core_data);
 #endif /* TOUCH_THP_SUPPORT */ /* TOUCH_DUMP_TIC_SUPPORT */
@@ -3451,9 +3432,40 @@ static int goodix_get_limit_csv_version(char *buf)
 static bool ic_self_test_flag = false;
 bool goodix_get_ic_self_test_mode(void)
 {
+	ts_debug("enter ic_self_test_flag %d", ic_self_test_flag);
 	return ic_self_test_flag;
 }
 //END:fix echo open/short > proc/tp_selftest can not open csv
+
+static int goodix_short_open_test(struct goodix_ts_core *cd)
+{
+	struct ts_rawdata_info *info;
+	int ret = 0;
+
+	info = vzalloc(sizeof(*info));
+	if (!info) {
+		ts_err("alloc rawdata info memory failed");
+		return ret;
+	}
+
+	if (goodix_get_rawdata(cd->bus->dev, info)) {
+		ts_err("Factory_test FAIL");
+		vfree(info);
+		return ret;
+	}
+
+	if (info->result[1] == 'P') {
+		ts_info("test PASS!");
+		ret = GTP_RESULT_PASS;
+	} else {
+		ts_err("test FAILED!");
+		ret = GTP_RESULT_FAIL;
+	}
+	ts_info("resultInfo: %s", info->result);
+	vfree(info);
+
+	return ret;
+}
 
 static int goodix_ic_self_test(char *type, int *result)
 {
@@ -3470,8 +3482,7 @@ static int goodix_ic_self_test(char *type, int *result)
 	ts_debug("enter ic_self_test_flag %d", ic_self_test_flag);
 
 	if (!strncmp("short", type, 5) || !strncmp("open", type, 4)) {
-		retval = goodix_do_inspect_thread(goodix_core_data);
-		retval = goodix_get_final_result();
+		retval = goodix_short_open_test(goodix_core_data);
 #if IS_ENABLED(CONFIG_MIEV)
 		if (retval != GTP_RESULT_PASS) {
 			if (!strncmp("open", type, 4))
@@ -4113,31 +4124,9 @@ static int goodix_log_level_control(int value)
 	return value;
 }
 
-#define GOODIX_TEMPCMD_LEN	0x05
 static int goodix_set_thermal_temp(int temp, bool force)
 {
-	int ret = 0;
-	int temp0 = 0;
-	struct goodix_ts_cmd cmd;
-
-	if (force) {
-		temp0 = get_bms_temp_common();
-		if (abs(temp0) >= INVAILD_TEMPERATURE)
-			return -1;
-
-		temp = (temp0 + 5) / 10; // Rounding, in degrees Celsius
-		add_common_data_to_buf_common(0, SET_CUR_VALUE, THP_TEMPERATURE_STATUS, 1, &temp);
-	}
-	ts_info("temp: %d", temp);
-	cmd.cmd = GOODIX_TEMPCMD;
-	cmd.len = GOODIX_TEMPCMD_LEN;
-	cmd.data[0] = temp;
-	ret = goodix_core_data->hw_ops->send_cmd(goodix_core_data, &cmd);
-	if (ret) {
-		ts_err("failed send temp cmd");
-	}
-
-	return ret;
+	return 0;
 }
 
 #endif
@@ -4298,10 +4287,14 @@ static int goodix_start_later_init(struct goodix_ts_core *ts_core)
 	else
 		ts_info("success get valid ic config");
 
-upgrade:
+	upgrade:
+		if (cd->hw_ops->get_ic_info(cd, &cd->ic_info) < 0) {
+			ts_err("failed to get ic info, try to upgrade");
+			update_flag |= UPDATE_MODE_FORCE;
+		}
 
-	/* setp 3: init fw struct add try do fw upgrade */
-	ret = goodix_fw_update_init(cd);
+		/* setp 3: init fw struct add try do fw upgrade */
+		ret = goodix_fw_update_init(cd);
 	if (ret) {
 		ts_err("failed init fw update module");
 		goto err_out;
@@ -4325,14 +4318,11 @@ upgrade:
 		ts_err("invalid fw version, abort");
 		goto uninit_fw;
 	}
-	ret = hw_ops->get_ic_info(cd, &cd->ic_info);
-	if (ret) {
-#if IS_ENABLED(CONFIG_MIEV)
-		xiaomi_touch_mievent_report_str_common(TOUCH_EVENT_TRANSFER_ERR, 0, "TpTransferErr", "goodix");
-#endif
-		ts_err("invalid ic info, abort");
-		goto uninit_fw;
-	}
+		ret = hw_ops->get_ic_info(cd, &cd->ic_info);
+		if (ret) {
+			ts_err("invalid ic info, abort");
+			goto uninit_fw;
+		}
 
 	/* the recomend way to update ic config is throuth ISP,
 	 * if not we will send config with interactive mode
@@ -4397,7 +4387,8 @@ upgrade:
 	memcpy(hardware_param.config_file_name, HTC_PROJECT_CFG_NAME, strlen(HTC_PROJECT_CFG_NAME));
 	memset(hardware_param.driver_version, 0, 64);
 	memcpy(hardware_param.driver_version, GOODIX_DRIVER_VERSION, strlen(GOODIX_DRIVER_VERSION));
-	goodix_lockdown_info_read(hardware_param.lockdown_info);
+	for (i = 0; i < GOODIX_LOCKDOWN_SIZE; i++)
+		hardware_param.lockdown_info[i] = goodix_core_data->lockdown_info[i];
 	goodix_fw_version_info_read(hardware_param.fw_version);
 
 	memset(&hardware_operation, 0, sizeof(hardware_operation_t));
@@ -4534,16 +4525,17 @@ static int goodix_ts_probe(struct platform_device *pdev)
 #if IS_ENABLED(CONFIG_MIEV)
 		xiaomi_touch_mievent_report_int_common(TOUCH_EVENT_PARAM_ERR, 0, "TpParamParseFail", "goodix", ERROR_GPIO_REQUEST);
 #endif
-		ts_err("[DIS-TF-TOUCH] failed init gpio");
+		ts_err("failed init gpio");
 		goto err_out;
 	}
 
+	ts_err("begin goodix_ts_power_init");
 	ret = goodix_ts_power_init(core_data);
 	if (ret) {
 #if IS_ENABLED(CONFIG_MIEV)
 		xiaomi_touch_mievent_report_int_common(TOUCH_EVENT_PARAM_ERR, 0, "TpParamParseFail", "goodix", ERROR_REGULATOR_INIT);
 #endif
-		ts_err("failed init power");
+		ts_err("fail to init power(regulator)");
 		goto err_out;
 	}
 	ts_err("end goodix_ts_power_init");
@@ -4555,8 +4547,6 @@ static int goodix_ts_probe(struct platform_device *pdev)
 					core_data->pin_sta_active);
 		if (ret < 0)
 			ts_err("Failed to select active pinstate, r:%d", ret);
-	}
-	if (!ret && core_data->pinctrl && core_data->pin_sta_spi_mode) {
 		ret = pinctrl_select_state(core_data->pinctrl,
 					core_data->pin_sta_spi_mode);
 		if (ret < 0)
@@ -4573,6 +4563,7 @@ static int goodix_ts_probe(struct platform_device *pdev)
 		ts_err("failed power on");
 		goto err_out;
 	}
+	ts_err("end goodix_ts_power_on");
 
 	/* confirm it's goodix touch dev or not */
 	ret = core_data->hw_ops->dev_confirm(core_data);
@@ -4608,7 +4599,7 @@ static int goodix_ts_probe(struct platform_device *pdev)
 	/* Try start a thread to get config-bin info */
 	ret = goodix_start_later_init(core_data);
 	if (ret) {
-		ts_err("[DIS-TF-TOUCH] Failed start cfg_bin_proc, %d", ret);
+		ts_err("Failed start cfg_bin_proc, %d", ret);
 		goto err_out;
 	}
 

@@ -3064,37 +3064,15 @@ static void goodix_data_statistics(s16 *data, size_t data_size, char *result, si
 }
 
 #ifdef SAVE_IN_CSV
-static u8 *g_test_result_buf;
-static u32 g_test_result_size;
+static struct seq_file *g_auto_test_seq;
+
 static int fs_write(const void* buf, size_t size)
 {
-	if (!g_test_result_buf) {
-		g_test_result_buf = vmalloc(DEFAULT_SEQ_FILE_SIZE);
-		if (!g_test_result_buf)
-			return -ENOMEM;
-		g_test_result_size = 0;
-	}
-
-	if (size > DEFAULT_SEQ_FILE_SIZE - g_test_result_size) {
-		ts_err("test result too much");
+	if (!g_auto_test_seq) {
+		ts_err("seq file is NULL");
 		return -EINVAL;
 	}
-
-	memcpy(g_test_result_buf + g_test_result_size, buf, size);
-	g_test_result_size += size;
-
-	return 0;
-}
-
-static int deinit_test_result_buf(void)
-{
-	g_test_result_size = 0;
-	if (!g_test_result_buf)
-		return 0;
-
-	vfree(g_test_result_buf);
-	g_test_result_buf = NULL;
-	return 0;
+	return seq_write(g_auto_test_seq, buf, size);
 }
 
 static int goodix_save_test_config(struct goodix_ts_test *ts_test)
@@ -4179,95 +4157,10 @@ int goodix_inspect_run(struct goodix_ts_core *cd, const char *name)
 	return 0;
 }
 
-static int show_result_all_show(struct seq_file *m, void *v)
-{
-	int ret;
-
-	mutex_lock(&inspect_mutex);
-
-	if (!g_ts_test) {
-		mutex_unlock(&inspect_mutex);
-		ts_info("no test result, please retry");
-		return -EAGAIN;
-	}
-
-	/* check diff shift test result */
-	goodix_diff_shift_result_check(g_ts_test);
-	goodix_put_test_result(g_ts_test);
-	ret = seq_write(m, g_test_result_buf, g_test_result_size);
-	deinit_test_result_buf();
-
-	vfree(g_ts_test);
-	g_ts_test = NULL;
-
-	mutex_unlock(&inspect_mutex);
-	return ret;
-}
-
-static int show_result_all_open(struct inode *inode, struct file *file)
-{
-	return single_open_size(file, show_result_all_show,
-			pde_data(inode), DEFAULT_SEQ_FILE_SIZE);
-}
-
-static int show_result_show(struct seq_file *m, void *v)
-{
-	struct goodix_ts_test *ts_test;
-
-	if (!g_ts_test) {
-		ts_info("no test result, please retry");
-		return -EAGAIN;
-	}
-	ts_test = g_ts_test;
-	//send config to touch ic
-	goodix_tptest_finish(ts_test);
-	seq_printf(m, "%s\n", final_result ? "PASS" : "FAIL");
-	return 0;
-}
-
-static int show_result_open(struct inode *inode, struct file *file)
-{
-	return single_open_size(file, show_result_show,
-			pde_data(inode), PAGE_SIZE);
-}
-
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
-static const struct proc_ops show_result_all = {
-	.proc_open = show_result_all_open,
-	.proc_read = seq_read,
-	.proc_lseek = seq_lseek,
-	.proc_release = single_release,
-};
-
-static const struct proc_ops show_result = {
-	.proc_open = show_result_open,
-	.proc_read = seq_read,
-	.proc_lseek = seq_lseek,
-	.proc_release = single_release,
-};
-#else
-static const struct file_operations show_result_all = {
-	.open = show_result_all_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release,
-};
-
-static const struct file_operations show_result = {
-	.open = show_result_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release,
-};
-#endif
-
 int goodix_get_rawdata(struct device *dev, struct ts_rawdata_info *info)
 {
 	int ret;
 	struct goodix_ts_test *ts_test = NULL;
-	bool flag = false;
-
-	flag = goodix_get_ic_self_test_mode();
 
 	ts_info("tp self test start");
 
@@ -4289,17 +4182,14 @@ int goodix_get_rawdata(struct device *dev, struct ts_rawdata_info *info)
 		strncpy(info->result, "[FAIL]-0F-software reason\n", TS_RAWDATA_RESULT_MAX - 1);
 		goto exit_finish;
 	}
-	strncpy(info->result, ts_test->test_info, TS_RAWDATA_RESULT_MAX - 1);
 	ts_info("TP test prepare OK");
 
 	goodix_capacitance_test(ts_test); /* 1F 3F 6F 7F test */
 	if (ts_test->test_params.test_items[GTP_SHORT_TEST])
 		goodix_shortcircut_test(ts_test); /* 5F test */
 	goodix_put_test_result(ts_test);
-	if (flag) {
-		strncpy(info->result, ts_test->test_info, TS_RAWDATA_RESULT_MAX - 1);
-		goodix_tptest_finish(ts_test);
-	}
+	strncpy(info->result, ts_test->test_info, TS_RAWDATA_RESULT_MAX - 1);
+	goodix_tptest_finish(ts_test);
 
 exit_finish:
 	vfree(ts_test);
@@ -4309,18 +4199,7 @@ exit_finish:
 	return ret;
 }
 
-static struct seq_file *g_auto_test_seq;
-
 static int auto_test_result_show(struct seq_file *m, void *v);
-
-static int auto_test_seq_write(const void *buf, size_t size)
-{
-	if (!g_auto_test_seq) {
-		ts_err("seq file is NULL");
-		return -EINVAL;
-	}
-	return seq_write(g_auto_test_seq, buf, size);
-}
 
 static int auto_test_open(struct inode *inode, struct file *file)
 {
@@ -4389,7 +4268,7 @@ exit_free_ts:
 	kfree(ts_test);
 exit_free_info:
 	ret = sprintf(buf, "test_result:%s\n", info->result);	/* .rodata.str1.1+0x5bdd */
-	ret = auto_test_seq_write(buf, ret);
+	ret = fs_write(buf, ret);
 	if (ret < 0) {
 		ts_err("fs_write failed");			/* line 3329 */
 		ts_info("test_result:%s", info->result);

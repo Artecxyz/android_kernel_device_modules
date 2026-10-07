@@ -55,7 +55,6 @@ static int stylus_connect_status_value = 0;
 static int doze_analysis_result;
 static int is_enable_touchraw = 1;
 static int palm_value;
-static int palm_value_1;
 static int weak_doubletap_value;
 static u64 ic_buffer_addr;
 static int touch_finger_status = 0;
@@ -146,19 +145,6 @@ int update_palm_sensor_value_common(int value)
 	return 0;
 }
 EXPORT_SYMBOL(update_palm_sensor_value_common);
-
-int update_palm_sensor_value_second_panel(int value)
-{
-	mutex_lock(&palm_mutex);
-	if (value != palm_value_1) {
-		LOG_ERROR("value:%d", value);
-		palm_value_1 = value;
-		sysfs_notify(&xiaomi_touch_dev->kobj, NULL, "palm_sensor_1");
-	}
-
-	mutex_unlock(&palm_mutex);
-	return 0;
-}
 
 int update_weak_doubletap_value(int value)
 {
@@ -603,21 +589,15 @@ CREATE_ATTR(touch_log_level, {
 	},
 	{
 		int input;
-		s8 touch_id = 0;
-		xiaomi_touch_driver_param_t *xiaomi_touch_driver_param = NULL;
+		xiaomi_touch_driver_param_t *xiaomi_touch_driver_param =
+			get_xiaomi_touch_driver_param(TOUCH_ID);
 
 		if (sscanf(buf, "%d %d", &input, &vendor_input) < 0)
 			return -EINVAL;
 		current_log_level = input;
-		for (touch_id = 0; touch_id < MAX_TOUCH_PANEL_COUNT; touch_id++) {
-			xiaomi_touch_driver_param = get_xiaomi_touch_driver_param(touch_id);
-			if (xiaomi_touch_driver_param == NULL)
-				continue;
-			if (xiaomi_touch_driver_param->hardware_operation.touch_log_level_control)
-				xiaomi_touch_driver_param->hardware_operation.touch_log_level_control(vendor_input >= MI_TP_LOG_DEBUG ? true : false);
-			else if (xiaomi_touch_driver_param->hardware_operation.touch_log_level_control_v2)
-				xiaomi_touch_driver_param->hardware_operation.touch_log_level_control_v2(vendor_input);
-		}
+		if (xiaomi_touch_driver_param &&
+				xiaomi_touch_driver_param->hardware_operation.touch_log_level_control_v2)
+			xiaomi_touch_driver_param->hardware_operation.touch_log_level_control_v2(vendor_input);
 		return count;
 	});
 
@@ -657,20 +637,20 @@ int xiaomi_touch_sys_init(void)
 	xiaomi_touch_class = class_create("touch");
 
 	if (!xiaomi_touch_class) {
-		LOG_ERROR("create device class err");
+		LOG_ERROR("[Probe Failed] create device class err");
 		return -1;
 	}
 
 	xiaomi_touch_dev = device_create(xiaomi_touch_class, NULL, 'T', NULL, "touch_dev");
 	if (!xiaomi_touch_dev) {
-		LOG_ERROR("create device dev err");
+		LOG_ERROR("[Probe Failed] create device dev err");
 		return -1;
 	}
 
 	xiaomi_touch_attrs.attrs = touch_attr_group;
 	ret = sysfs_create_group(&xiaomi_touch_dev->kobj, &xiaomi_touch_attrs);
 	if (ret)
-		LOG_ERROR("ERROR: Cannot create sysfs structure!:%d", ret);
+		LOG_ERROR("[Probe Failed] Cannot create sysfs structure!:%d", ret);
 
 	return ret;
 }

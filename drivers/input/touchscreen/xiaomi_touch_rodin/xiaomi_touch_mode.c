@@ -122,7 +122,7 @@ u8 xiaomi_get_gesture_type_common(s8 touch_id)
 				!touch_mode[touch_id][DATA_MODE_17][GET_CUR_VALUE])
 			tmp_value |= GESTURE_SINGLETAP_EVENT;
 	}
-	LOG_INFO("touch_id = %d, gesture type:%2x\n", touch_id, tmp_value);
+	LOG_INFO("gesture type:%2x\n", tmp_value);
 	return tmp_value;
 }
 EXPORT_SYMBOL(xiaomi_get_gesture_type_common);
@@ -224,7 +224,7 @@ static void xiaomi_touch_cmd_update_work(struct work_struct *work)
 	}
 
 	if (mode_update_flag & ((1 << DATA_MODE_0) | (1 << DATA_MODE_8) | (1 << DATA_MODE_7))) {
-		LOG_INFO("mode_update_flag: 0x%02llX", mode_update_flag);
+		LOG_INFO("mode_update_flag: 0x%02lX", (long)mode_update_flag);
 		schedule_work(&grid_update_work[touch_id]);
 	}
 
@@ -416,7 +416,6 @@ static void xiaomi_touch_set_mode_long_value(common_data_t *common_data)
 
 	if (mode == DATA_MODE_15) {
 		if (touch_mode[common_data->touch_id][DATA_MODE_0][GET_CUR_VALUE]) {
-			LOG_ERROR("in gamemode,will set by cmd game update update");
 			return;
 		}
 
@@ -465,7 +464,7 @@ static void xiaomi_touch_reset_mode(common_data_t *common_data)
 		return;
 	}
 
-	LOG_INFO("touch id:%d, mode:%d", common_data->touch_id, mode);
+	LOG_INFO("mode: %d reset!", mode);
 	if (mode < DATA_MODE_45 && mode > 0) {
 		touch_mode[common_data->touch_id][mode][SET_CUR_VALUE] =
 			touch_mode[common_data->touch_id][mode][GET_DEF_VALUE];
@@ -496,24 +495,15 @@ static void xiaomi_touch_set_mode_value(common_data_t *common_data)
 	s8 touch_id = common_data->touch_id;
 	xiaomi_touch_data_t *xiaomi_touch_data = get_xiaomi_touch_data(touch_id);
 	xiaomi_touch_driver_param_t *xiaomi_touch_driver_param = get_xiaomi_touch_driver_param(touch_id);
-	bool is_tddi = xiaomi_touch_driver_param && xiaomi_touch_data &&
-                   xiaomi_touch_driver_param->hardware_operation.get_tddi_status &&
-                   xiaomi_touch_driver_param->hardware_operation.get_tddi_status();
 
 	if (mode < 0 || val < 0 || !xiaomi_touch_driver_param || !xiaomi_touch_data) {
 		LOG_ERROR("error param. mode %d, value %d, xiaomi_touch_driver_param %p, xiaomi_touch_data %p",
 			mode, val, xiaomi_touch_driver_param, xiaomi_touch_data);
 		return;
 	}
-	if (mode != DATA_MODE_153 && mode != DATA_MODE_169 && mode != DATA_MODE_177)
-		LOG_INFO("touch_id:%d, mode:%d,val:%d", touch_id, mode, val);
+	LOG_INFO("mode:%d,val:%d", mode, val);
 
-	if (mode >= DATA_MODE_45) {
-		if (mode == DATA_MODE_57) {
-			if (xiaomi_touch_driver_param->hardware_operation.set_mode_value)
-				xiaomi_touch_driver_param->hardware_operation.set_mode_value(mode, &val);
-			return;
-		}
+	if (mode >= DATA_MODE_35) {
 		if (xiaomi_touch_driver_param->hardware_operation.set_mode_value)
 			xiaomi_touch_driver_param->hardware_operation.set_mode_value(mode, common_data->data_buf);
 		return;
@@ -532,32 +522,23 @@ static void xiaomi_touch_set_mode_value(common_data_t *common_data)
 		break;
 	case DATA_MODE_14:
 		touch_mode[touch_id][mode][GET_CUR_VALUE] = val;
-		LOG_INFO("DATA_MODE_14 value [%d]", val);
+		LOG_INFO("Touch_Doubletap_Mode value [%d]", val);
 		queue_work(xiaomi_touch_data->event_wq, &switch_mode_work[touch_id]);
 		break;
 	case DATA_MODE_11:
 		touch_mode[touch_id][mode][GET_CUR_VALUE] = val;
-		LOG_INFO("DATA_MODE_11 value [%d]", val);
+		LOG_INFO("Touch_Aod_Enable value [%d]", val);
 		queue_work(xiaomi_touch_data->event_wq, &switch_mode_work[touch_id]);
 		break;
 	case DATA_MODE_10:
 		touch_mode[touch_id][mode][GET_CUR_VALUE] = val;
-		LOG_INFO("DATA_MODE_10 value [%d]", val);
+		LOG_INFO("Touch_Fod_Enable value [%d]", val);
 		queue_work(xiaomi_touch_data->event_wq, &switch_mode_work[touch_id]);
 		break;
 	case DATA_MODE_16:
 		touch_mode[touch_id][mode][GET_CUR_VALUE] = val;
-		LOG_INFO("DATA_MODE_16 value [%d]", val);
+		LOG_INFO("Touch_FodIcon_Enable value [%d]", val);
 		queue_work(xiaomi_touch_data->event_wq, &switch_mode_work[touch_id]);
-		break;
-	case DATA_MODE_35:
-		if (is_tddi) {
-			LOG_INFO("Surport TDDI , DATA_MODE_35 value [%d]", val);
-			if (xiaomi_touch_driver_param->hardware_operation.set_mode_value)
-				xiaomi_touch_driver_param->hardware_operation.set_mode_value(mode, common_data->data_buf);
-		} else {
-			LOG_INFO("NOT Surport TDDI ,not send DATA_MODE_35 value [%d]", val);
-		}
 		break;
 #ifdef FLIP_STATE
 	case DATA_MODE_30:
@@ -567,7 +548,7 @@ static void xiaomi_touch_set_mode_value(common_data_t *common_data)
 #endif
 	case DATA_MODE_17:
 		touch_mode[touch_id][mode][GET_CUR_VALUE] = val;
-		LOG_INFO("DATA_MODE_17 value [%d]", val);
+		LOG_INFO("Touch_Nonui_Mode value [%d]", val);
 		queue_work(xiaomi_touch_data->event_wq, &switch_mode_work[touch_id]);
 		break;
 	case DATA_MODE_18:
@@ -612,16 +593,6 @@ static void xiaomi_touch_set_mode_value(common_data_t *common_data)
 		LOG_INFO("Touch sensor enable: %d", val);
 		value = val > 0 ? XIAOMI_TOUCH_ENABLE_SENSOR : XIAOMI_TOUCH_DISABLE_SENSOR;
 		add_common_data_to_buf_common(touch_id, SET_CUR_VALUE, DATA_MODE_27, 1, &value);
-		break;
-	case DATA_MODE_25:
-	    LOG_INFO("DATA_MODE_25: %d", val);
-		if (xiaomi_touch_driver_param->hardware_operation.set_mode_value)
-			xiaomi_touch_driver_param->hardware_operation.set_mode_value(mode, &val);
-		break;
-	case DATA_MODE_41:
-		LOG_INFO("DATA_MODE_41: %d", val);
-		if (xiaomi_touch_driver_param->hardware_operation.set_mode_value)
-			xiaomi_touch_driver_param->hardware_operation.set_mode_value(mode, &val);
 		break;
 #ifdef TOUCH_MULTI_PANEL_NOTIFIER_SUPPORT
 	case DATA_MODE_44:
@@ -673,6 +644,9 @@ int xiaomi_touch_mode(private_data_t *client_private_data, u32 user_size, unsign
 			if (xiaomi_touch_driver_param->hardware_operation.htc_ic_setModeValue) {
 				xiaomi_touch_driver_param->hardware_operation.htc_ic_setModeValue(&common_data);
 			}
+			if (common_data.mode >= 20 && common_data.mode <= 199)
+				add_common_data_to_buf_common(common_data.touch_id, common_data.cmd,
+						common_data.mode, common_data.data_len, common_data.data_buf);
 			break;
 		case GET_THP_IC_CUR_VALUE:
 			if (xiaomi_touch_driver_param->hardware_operation.htc_ic_getModeValue &&
