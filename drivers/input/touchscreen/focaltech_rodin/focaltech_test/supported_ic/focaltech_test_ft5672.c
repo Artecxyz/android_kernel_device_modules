@@ -22,8 +22,8 @@
 #define FT5672_REG_NOISE_DATA           0xCE
 #define FT5672_REG_NOISE_STATE          0x00
 
-#define FT5672_DBG_AB_CH       "\x016[FTS_TS]ab_ch:"
-#define FT5672_DBG_AB_CH_VAL   "\x016%2d "
+#define FT5672_DBG_AB_CH       "\001" "6[FTS_TS]ab_ch:"
+#define FT5672_DBG_AB_CH_VAL   "\001" "6%2d "
 #define FT5672_DBG_NL          "\x016\n"
 
 #define FT5672_FAILBUF_PANEL_DIFFER     3
@@ -383,7 +383,7 @@ static int get_noise_ft5672(struct fts_test *tdata, int *noise_data, u8 fre, u8 
     for (retry = 0; retry < frames; retry++) {
         sys_delay(18);
         ret = fts_test_read_reg(FT5672_REG_NOISE_STATE, &state);
-        FTS_TEST_DBG("reg%x=%x,retry:%d\n", FT5672_REG_NOISE_STATE, state, retry);
+        FTS_TEST_DBG("reg%x=%x,retry:%d", FT5672_REG_NOISE_STATE, state, retry);
         if ((ret >= 0) && (state == 0x40))
             break;
     }
@@ -417,7 +417,7 @@ static int get_null_noise(struct fts_test *tdata)
 
 	buf = (int *)kmalloc(total * sizeof(int), GFP_KERNEL); /* 0x2a578 sbfiz*4 + __kmalloc(0xdc0) */
 	if (!buf) {
-		FTS_TEST_SAVE_ERR("null_noise malloc fail\n");
+		FTS_TEST_ERROR("null_noise malloc fail");
 		return 0;
 	}
 
@@ -433,7 +433,6 @@ static int get_null_noise(struct fts_test *tdata)
 	}
 	tdata->null_noise_value = buf[0];                      /* 0x2a6a8 str w3,[x20,#0xe8] */
 	FTS_TEST_SAVE_INFO("null noise:%d\n", buf[0]);
-	FTS_TEST_DBG("null noise:%d\n", buf[0]);
 	print_buffer(buf + 1, tdata->node.rx_num * tdata->fre_num,
 		     tdata->node.rx_num);                      /* 0x2a700: x0=buf+4 w1=rx*fre w2=rx_num */
 out:
@@ -541,7 +540,7 @@ test_err:
         FTS_TEST_SAVE_ERR("------ short test NG\n");
         xiaomi_touch_mievent_report_int_common(FT5672_XIAOMI_EVT_SHORT, 0,
                                               "TpShortTestFail", FT5672_XIAOMI_MODULE, ret);
-        FTS_TEST_DBG("------ short test NG\n");
+        FTS_TEST_DBG("------ short test NG");
     }
     FTS_TEST_FUNC_EXIT();
     return ret;
@@ -570,7 +569,7 @@ static int ft5672_panel_differ_test(struct fts_test *tdata, bool *test_result)
         *test_result = false;
         xiaomi_touch_mievent_report_int_common(FT5672_XIAOMI_EVT_PANEL_DIFFER, 0,
                                               "TpOpenTestFail", FT5672_XIAOMI_MODULE, ret);
-        FTS_TEST_DBG("------ panel differ test NG\n");
+        FTS_TEST_DBG("------ panel differ test NG");
         FTS_TEST_FUNC_EXIT();
         return ret;
     }
@@ -745,7 +744,6 @@ static int ft5672_rawshift_pic_test(struct fts_test *tdata, bool *test_result, u
         black_ok = true;
         ret = get_rawshift_fre_data(tdata, black_data, 0x81, frames, &black_ok);
         if (ret < 0) {
-            FTS_TEST_SAVE_ERR("get rawshift black data fail,ret=%d\n", ret);
             pic_ok = false;
             goto verdict;
         }
@@ -757,7 +755,6 @@ static int ft5672_rawshift_pic_test(struct fts_test *tdata, bool *test_result, u
     } else {                           /* white */
         ret = get_rawshift_fre_data(tdata, white_data, 0x81, frames, &white_ok);
         if (ret < 0) {
-            FTS_TEST_SAVE_ERR("get rawshift white data fail,ret=%d\n", ret); /* [TODO-VERIFY] */
             pic_ok = false;
             goto verdict;
         }
@@ -1001,7 +998,7 @@ bool compare_array_new(struct fts_test_fail_buf *out, int *data,
 
 // SPDX-License-Identifier: GPL-2.0
 
-static int ft5672_read_lockdown(void)
+static __attribute__((always_inline)) inline int ft5672_read_lockdown(void)
 {
 	struct fts_test *tdata = fts_ftest;
 	int ret = 0;
@@ -1026,13 +1023,13 @@ static int ft5672_read_lockdown(void)
 	regval[2] = 0x00;
 	ret = fts_test_write(0xac, regval, 3);			/* 0x21654 */
 	if (ret < 0) {
-		FTS_TEST_SAVE_ERR("set read addr fail!!!\n");	/* 0x2165c */
+		FTS_TEST_ERROR("set read addr fail!!!");
 		goto read_0x90;					/* → 0x21714/0x21760/0x217ac */
 	}
 	msleep(5);						/* 0x216f4/0x218a8/0x218d0 */
 	ret = fts_test_read(0x03, regval, 8);			/* 0x21704 */
 	if (ret < 0) {
-		FTS_TEST_SAVE_ERR("read lockdown info fail!!!\n");	/* 0x2170c */
+		FTS_TEST_ERROR("read lockdown info fail!!!");
 		goto read_0x90;
 	}
 	memcpy(&tdata->lockdown_info[0], regval, 8);		/* 0x218fc: str x8,[x20,#0x1158] */
@@ -1045,11 +1042,11 @@ read_0x90:
 	fts_test_write_reg(0xfc, 0x55);
 	msleep(80);
 	fts_test_read(0x90, regval, 2);
-	FTS_TEST_SAVE_ERR("read 0x90 fail!!!\n");		/* 0x21758/0x217a4 */
+	FTS_TEST_ERROR("read 0x90 fail!!!");
 	return -EIO;
 }
 
-static bool ft5672_ex_rst_test(struct fts_test *tdata, bool *test_result)
+static __attribute__((always_inline)) inline bool ft5672_ex_rst_test(struct fts_test *tdata, bool *test_result)
 {
 	int ret = 0;
 	u8 value_1 = 0;
@@ -1135,7 +1132,7 @@ static int ft5672_rst_test(struct fts_test *tdata, bool *test_result)
 	return ret;
 }
 
-static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
+static __attribute__((always_inline)) inline int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
 {
 	int ret = 0;
 	int i = 0;
@@ -1192,7 +1189,7 @@ static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
 		goto restore;
 	}
 	show_data(scap_cb, false);
-	FTS_TEST_INFO("GCB RX:%d,TX:%d", gcb_rx, gcb_tx);
+	FTS_TEST_INFO("GCB RX:%d,TX:%d\n", gcb_rx, gcb_tx);
 	*result = true;
 
 restore:
@@ -1205,7 +1202,7 @@ restore:
 	return ret;
 }
 
-static int ft5672_rawdata_test(struct fts_test *tdata, bool *test_result)
+static __attribute__((always_inline)) inline int ft5672_rawdata_test(struct fts_test *tdata, bool *test_result)
 {
 	int ret = 0;
 	int i = 0, j = 0;
@@ -1327,7 +1324,7 @@ test_err:
 	return ret;
 }
 
-static int ft5672_uniformity_test(struct fts_test *tdata, bool *test_result)
+static __attribute__((always_inline)) inline int ft5672_uniformity_test(struct fts_test *tdata, bool *test_result)
 {
 	int ret = 0, row = 0, col = 1, i = 0;
 	int deviation = 0, max = 0, min = 0, uniform = 0;
@@ -1443,7 +1440,7 @@ test_err:
 	return ret;
 }
 
-static int ft5672_scap_cb_test(struct fts_test *tdata, bool *test_result)
+static __attribute__((always_inline)) inline int ft5672_scap_cb_test(struct fts_test *tdata, bool *test_result)
 {
 	int ret = 0;
 	u8 sc_mode = 0;
@@ -1510,7 +1507,7 @@ test_err:
 	return ret;
 }
 
-static int ft5672_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
+static __attribute__((always_inline)) inline int ft5672_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
 {
 	int ret = 0;
 	int i = 0;
@@ -1665,7 +1662,7 @@ test_err:
 	return ret;
 }
 
-static int ft5672_noise_test(struct fts_test *tdata, bool *test_result)
+static __attribute__((always_inline)) inline int ft5672_noise_test(struct fts_test *tdata, bool *test_result)
 {
 	int ret = 0;
 	int i = 0, j = 0;
@@ -1706,7 +1703,7 @@ test_err:
 	return ret;
 }
 
-static int ft5672_auxiliary_freq_noise_test(struct fts_test *tdata, bool *test_result)
+static __attribute__((always_inline)) inline int ft5672_auxiliary_freq_noise_test(struct fts_test *tdata, bool *test_result)
 {
 	int ret = 0;
 	int i = 0;
@@ -1755,7 +1752,7 @@ test_err:
 	return ret;
 }
 
-static int ft5672_jump_freq_noise_test(struct fts_test *tdata, bool *test_result)
+static __attribute__((always_inline)) inline int ft5672_jump_freq_noise_test(struct fts_test *tdata, bool *test_result)
 {
 	int ret = 0;
 	int i = 0, j = 0;
@@ -2172,8 +2169,8 @@ static void save_data_ft5672(char *buf, int *data_length)
 	}
 	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n\n");
 
-	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "TP test result: %s\n",
-			(tdata->item_fail_flag == 0) ? "OK" : "NG");	/* 0x12bc */
+	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+			(tdata->item_fail_flag == 0) ? "TP test result: OK\n" : "TP test result: NG\n");
 	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "IC name: %s\n",
 			tdata->ic_name);
 	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "Version: 0x%x\n",
@@ -2184,35 +2181,35 @@ static void save_data_ft5672(char *buf, int *data_length)
 				tdata->lockdown_info[i]);		/* +0x1158 */
 
 	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
-			"Item name=\"rawdata test\" reslut=%s\n",
-			(tdata->item_fail_flag & 0x1) ? "NG" : "OK");
+			(tdata->item_fail_flag & 0x1) ? "Item name=\"rawdata test\" reslut=NG\n"
+					      : "Item name=\"rawdata test\" reslut=OK\n");
 	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
-			"Item name=\"uniformity test\" reslut=%s\n",
-			(tdata->item_fail_flag & 0x2) ? "NG" : "OK");
+			(tdata->item_fail_flag & 0x2) ? "Item name=\"uniformity test\" reslut=NG\n"
+					      : "Item name=\"uniformity test\" reslut=OK\n");
 	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
-			"Item name=\"panel diff test\" reslut=%s\n",
-			(tdata->item_fail_flag & 0x4) ? "NG" : "OK");
+			(tdata->item_fail_flag & 0x4) ? "Item name=\"panel diff test\" reslut=NG\n"
+					      : "Item name=\"panel diff test\" reslut=OK\n");
 	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
-			"Item name=\"noise test\" reslut=%s\n",
-			(tdata->item_fail_flag & 0x8) ? "NG" : "OK");
+			(tdata->item_fail_flag & 0x8) ? "Item name=\"noise test\" reslut=NG\n"
+					      : "Item name=\"noise test\" reslut=OK\n");
 	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
-			"Item name=\"scap rawdata test\" reslut=%s\n",
-			(tdata->item_fail_flag & 0x10) ? "NG" : "OK");
+			(tdata->item_fail_flag & 0x10) ? "Item name=\"scap rawdata test\" reslut=NG\n"
+					      : "Item name=\"scap rawdata test\" reslut=OK\n");
 	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
-			"Item name=\"cb test\" reslut=%s\n",
-			(tdata->item_fail_flag & 0x20) ? "NG" : "OK");
+			(tdata->item_fail_flag & 0x20) ? "Item name=\"cb test\" reslut=NG\n"
+					      : "Item name=\"cb test\" reslut=OK\n");
 	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
-			"Item name=\"short test\" reslut=%s\n",
-			(tdata->item_fail_flag & 0x40) ? "NG" : "OK");
+			(tdata->item_fail_flag & 0x40) ? "Item name=\"short test\" reslut=NG\n"
+					      : "Item name=\"short test\" reslut=OK\n");
 	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
-			"Item name=\"reset test\" reslut=%s\n",
-			(tdata->item_fail_flag & 0x80) ? "NG" : "OK");
+			(tdata->item_fail_flag & 0x80) ? "Item name=\"reset test\" reslut=NG\n"
+					      : "Item name=\"reset test\" reslut=OK\n");
 	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
-			"Item name=\"rawshift test\" reslut=%s\n",
-			(tdata->item_fail_flag & 0x100) ? "NG" : "OK");
+			(tdata->item_fail_flag & 0x100) ? "Item name=\"rawshift test\" reslut=NG\n"
+					      : "Item name=\"rawshift test\" reslut=OK\n");
 	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
-			"Item name=\"auxiliary freq noise test\" reslut=%s\n",
-			(tdata->item_fail_flag & 0x200) ? "NG" : "OK");
+			(tdata->item_fail_flag & 0x200) ? "Item name=\"auxiliary freq noise test\" reslut=NG\n"
+					      : "Item name=\"auxiliary freq noise test\" reslut=OK\n");
 
 #define SAVE_LIMIT_TABLE(start_str, end_str, ptr)			\
 	do {								\
@@ -2307,8 +2304,8 @@ static void save_data_ft5672(char *buf, int *data_length)
 		}
 	}
 
-	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "test_result:[%s]\n",
-			(tdata->item_fail_flag == 0) ? "PASS" : "Failure");
+	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+			(tdata->item_fail_flag == 0) ? "test_result:[PASS]" : "test_result:[Failure]");
 	if (tdata->item_fail_flag & 0x1)
 		cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "-0F");
 	else
@@ -2342,7 +2339,7 @@ static int get_rawshift_fre_data(struct fts_test *tdata, int *data, u8 fre,
 
 	ret = fts_test_write_reg(0x0A, fre);
 	if (ret < 0) {
-		FTS_TEST_SAVE_INFO("set fre%d fail,ret=%d\n", fre, ret);
+		FTS_TEST_SAVE_ERR("set fre%d fail,ret=%d\n", fre, ret);
 		goto out_valid;
 	}
 	sys_delay(18);				/* 0x2abd8: w0=18 */

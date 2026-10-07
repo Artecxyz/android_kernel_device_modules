@@ -58,7 +58,7 @@ enum _ex_mode {
 /*****************************************************************************
 * 6.Static function prototypes
 *******************************************************************************/
-static int fts_ex_mode_switch(enum _ex_mode mode, u8 value)
+static __attribute__((always_inline)) inline int fts_ex_mode_switch(enum _ex_mode mode, u8 value)
 {
     int ret = 0;
     u8 m_val = 0;
@@ -82,7 +82,7 @@ static int fts_ex_mode_switch(enum _ex_mode mode, u8 value)
         }
         break;
     case MODE_CHARGER:
-        ret = fts_write_reg(FTS_REG_CHARGER_MODE_EN, m_val);
+        ret = fts_charger_on(fts_data, m_val);
         if (ret < 0) {
             FTS_ERROR("MODE_CHARGER switch to %d fail", m_val);
         }
@@ -142,7 +142,6 @@ static ssize_t fts_glove_mode_store(
     FTS_DEBUG("glove mode:%d", ts_data->glove_mode);
     return count;
 }
-
 
 static ssize_t fts_cover_mode_show(
     struct device *dev, struct device_attribute *attr, char *buf)
@@ -237,7 +236,6 @@ static ssize_t fts_charger_mode_store(
     FTS_DEBUG("charger mode:%d", ts_data->glove_mode);
     return count;
 }
-
 
 /* read and write charger mode
  * read example: cat fts_glove_mode        ---read  glove mode

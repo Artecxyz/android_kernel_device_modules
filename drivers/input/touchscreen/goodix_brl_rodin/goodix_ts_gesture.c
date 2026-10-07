@@ -42,7 +42,7 @@ static bool module_initialized;
 #define IRQ_EVENT_HEAD_LEN          8
 #define FOD_EVENT_LEN               10
 #define GOODIX_GESTURE_EVENT        0x20
-#define IRQ_EVENT_HEAD_LEN_LARGER   16
+#define IRQ_EVENT_HEAD_LEN_LARGER   32
 
 static int gesture_event_handler(struct goodix_ts_core *cd,
 			struct goodix_ts_event *ts_event, u8 *pre_buf)
@@ -76,7 +76,7 @@ static int gesture_event_handler(struct goodix_ts_core *cd,
 	}
 
 	event_status = pre_buf[0];
-	ts_debug("touch_head %*ph", IRQ_EVENT_HEAD_LEN_LARGER, pre_buf);
+	ts_info("touch_head %*ph", IRQ_EVENT_HEAD_LEN_LARGER, pre_buf);
 	if (event_status & GOODIX_GESTURE_EVENT || sync_late) {
 		ts_event->event_type = EVENT_GESTURE;
 		ts_event->gesture_type = pre_buf[4];

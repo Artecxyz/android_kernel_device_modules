@@ -64,26 +64,19 @@ static struct proc_dir_entry *last_touch_events_pde = NULL;
 static struct last_touch_event last_touch_events;
 static int slot;
 static int event_state[MAX_TOUCH_ID] = {0};
-void last_touch_events_collect_common(struct input_handle *handle, unsigned int type, unsigned int code, int value);
+void last_touch_events_collect_common(int slot, int state);
 EXPORT_SYMBOL(last_touch_events_collect_common);
 
-void last_touch_events_collect_common(struct input_handle *handle, unsigned int type, unsigned int code, int value)
+void last_touch_events_collect_common(int slot, int state)
 {
-	int state;
-
-	if (code == ABS_MT_SLOT)
-		slot = value;
-	if (code == ABS_MT_TRACKING_ID) {
-		state = (value == -1 ? 0 : 1);
-		if (slot >= MAX_TOUCH_ID || event_state[slot] == state)
-			return;
-		event_state[slot] = state;
-		last_touch_events.touch_event_buf[last_touch_events.head].state = !!state ? EVENT_DOWN : EVENT_UP;
-		last_touch_events.touch_event_buf[last_touch_events.head].slot = slot;
-		ktime_get_real_ts64(&last_touch_events.touch_event_buf[last_touch_events.head].touch_time);
-		last_touch_events.head++;
-		last_touch_events.head &= LAST_TOUCH_EVENTS_MAX - 1;
-	}
+	if (slot >= MAX_TOUCH_ID || event_state[slot] == state)
+		return;
+	event_state[slot] = state;
+	last_touch_events.touch_event_buf[last_touch_events.head].state = !!state ? EVENT_DOWN : EVENT_UP;
+	last_touch_events.touch_event_buf[last_touch_events.head].slot = slot;
+	ktime_get_real_ts64(&last_touch_events.touch_event_buf[last_touch_events.head].touch_time);
+	last_touch_events.head++;
+	last_touch_events.head &= LAST_TOUCH_EVENTS_MAX - 1;
 }
 
 static void print_version_info_in_last_touch_events(struct seq_file *m) {
@@ -252,7 +245,10 @@ static void xiaomitouch_input_event(struct input_handle *handle,
 	if (type == EV_KEY && (code == KEY_POWER || code == KEY_VOLUMEDOWN || code ==  KEY_VOLUMEUP))
 		LOG_INFO("keycode:%d,value:%d", code, value);
 	if (type == EV_ABS) {
-		last_touch_events_collect_common(handle, type, code, value);
+		if (code == ABS_MT_TRACKING_ID)
+			last_touch_events_collect_common(slot, (value == -1 ? 0 : 1));
+		else if (code == ABS_MT_SLOT)
+			slot = value;
 		add_input_event_event_time(handle);
 	}
 }

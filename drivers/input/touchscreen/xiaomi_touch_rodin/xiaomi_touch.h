@@ -416,11 +416,5 @@ void add_input_event_timeline_before_event_time_common(int type, u64 frame_count
 bool init_input_event_timeline(void);
 void release_input_event_timeline(void);
 void xiaomi_touch_evdev_remove(void);
-struct input_dev *register_xiaomi_input_dev(s8 touch_id, int max_x, int max_y, ic_product_code code);
-void unregister_xiaomi_input_dev(s8 touch_id);
-struct input_dev *register_xiaomi_stylus_input_dev(s8 touch_id, int max_x, int max_y, ic_product_code code);
-void unregister_xiaomi_stylus_input_dev(s8 touch_id);
-int report_touch_event(s8 touch_id, u8 event_count);
-dma_addr_t get_report_point_info_phy_addr(void);
-void nfc_to_touch_event(s8 touch_id,u8 val);
+void last_touch_events_collect_common(int slot, int state);
 #endif

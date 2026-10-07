@@ -96,7 +96,6 @@ enum ioctl_cmd {
 	SELECT_TOUCH_ID,
 	GET_FRAME_DATA_INDEX,
 	RAW_DATA_INDEX,
-	UPDATE_REPORT_POINT,
 };
 
 enum common_data_cmd {

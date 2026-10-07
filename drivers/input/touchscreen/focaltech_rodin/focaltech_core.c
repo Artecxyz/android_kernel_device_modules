@@ -80,8 +80,9 @@ enum FTS_LOG_LEVEL fts_debug_log_level = FTS_LOG_INFO;
 /*****************************************************************************
 * Static function prototypes
 *****************************************************************************/
-static int fts_ts_suspend(struct device *dev);
-static int fts_ts_resume(struct device *dev);
+static __attribute__((always_inline)) inline int fts_ts_suspend(struct device *dev);
+static __attribute__((always_inline)) inline int fts_ts_resume(struct device *dev);
+static int fts_set_thermal_temp(int temp, bool force);
 
 #ifdef FTS_XIAOMI_TOUCHFEATURE
 int fts_ic_data_collect(char *buf, int *length);
@@ -120,7 +121,11 @@ static struct proc_dir_entry *touch_debug;
 #endif /* TPDEBUG_IN_D */
 
 static int htc_ic_mode = 0;
-static bool ic_in_selftest = 0;
+
+extern int fts_test_main_init(void);
+extern int fts_test_main_exit(void);
+extern int enter_work_mode(void);
+extern bool ic_self_test_flag;
 
 int fts_check_cid(struct fts_ts_data *ts_data, u8 id_h)
 {
@@ -280,10 +285,10 @@ int fts_wait_tp_to_valid(void)
     do {
         ret = fts_read_reg(FTS_REG_CHIP_ID, &idh);
         if ((idh == chip_idh) || (fts_check_cid(ts_data, idh) == 0)) {
-            FTS_DEBUG("TP Ready,Device ID:0x%02x", idh);
+            FTS_INFO("TP Ready,Device ID:0x%02x", idh);
             return 0;
         } else
-            FTS_ERROR("TP Not Ready,ReadData:0x%02x,ret:%d", idh, ret);
+            FTS_DEBUG("TP Not Ready,ReadData:0x%02x,ret:%d", idh, ret);
 
         cnt++;
         msleep(INTERVAL_READ_REG);
@@ -387,7 +392,7 @@ void fts_irq_disable(void)
 {
     unsigned long irqflags;
 
-    FTS_FUNC_ENTER();
+    FTS_INFO("Enter");
     spin_lock_irqsave(&fts_data->irq_lock, irqflags);
 
     if (!fts_data->irq_disabled) {
@@ -396,14 +401,13 @@ void fts_irq_disable(void)
     }
 
     spin_unlock_irqrestore(&fts_data->irq_lock, irqflags);
-    FTS_FUNC_EXIT();
 }
 
 void fts_irq_enable(void)
 {
     unsigned long irqflags = 0;
 
-    FTS_FUNC_ENTER();
+    FTS_INFO("Enter");
     spin_lock_irqsave(&fts_data->irq_lock, irqflags);
 
     if (fts_data->irq_disabled) {
@@ -412,7 +416,6 @@ void fts_irq_enable(void)
     }
 
     spin_unlock_irqrestore(&fts_data->irq_lock, irqflags);
-    FTS_FUNC_EXIT();
 }
 
 void fts_hid2std(void)
@@ -628,19 +631,17 @@ static int fts_get_ic_information(struct fts_ts_data *ts_data)
 int fts_get_lockdown_information(struct fts_ts_data *ts_data)
 {
 	int ret = 0;
-	int i = 0;
-	int count = 0;
-	u8 temp_lockdown[256] = {0};
+
 	ret = fts_read_lockdown_info_proc(ts_data->lockdown_info);
 	if (ret) {
-		FTS_ERROR("lockdown_info init fail");
+		FTS_ERROR("can't get lockdown");
 		return -EIO;
 	}
-	for(i = 0; i < 8; i++) {
-		count += sprintf(temp_lockdown + count, " %02x ", ts_data->lockdown_info[i]);
-	}
-	FTS_INFO("lockdown information before formatting:%s", ts_data->lockdown_info);
-	FTS_INFO("lockdown information after formatting:%s", temp_lockdown);
+	FTS_INFO("lockdown info: 0x%02x,0x%02x,0x%02x,0x%02x,0x%02x,0x%02x,0x%02x,0x%02x",
+		 ts_data->lockdown_info[0], ts_data->lockdown_info[1],
+		 ts_data->lockdown_info[2], ts_data->lockdown_info[3],
+		 ts_data->lockdown_info[4], ts_data->lockdown_info[5],
+		 ts_data->lockdown_info[6], ts_data->lockdown_info[7]);
 	return 0;
 }
 
@@ -680,8 +681,18 @@ void fts_release_all_finger(void)
     u32 max_touches = ts_data->pdata->max_touch_number;
 #endif
 #ifdef FTS_TOUCHSCREEN_FOD
-	fts_data->finger_in_fod = false;
-	fts_data->overlap_area = 0;
+	if (ts_data->finger_in_fod) {
+		mutex_lock(&ts_data->report_mutex);
+		ts_data->finger_in_fod = false;
+		ts_data->overlap_area = 0;
+		input_report_key(input_dev, BTN_INFO, 0);
+		input_report_abs(input_dev, ABS_MT_WIDTH_MAJOR, 0);
+		input_report_abs(input_dev, ABS_MT_WIDTH_MINOR, 0);
+		input_sync(input_dev);
+		update_fod_press_status_common(0);
+		FTS_INFO("ts fod up for suspend");
+		mutex_unlock(&ts_data->report_mutex);
+	}
 	FTS_INFO("%s : finger_in_fod = %d", __func__, fts_data->finger_in_fod);
 #endif
 
@@ -690,7 +701,7 @@ void fts_release_all_finger(void)
     for (finger_count = 0; finger_count < max_touches; finger_count++) {
         input_mt_slot(input_dev, finger_count);
         input_mt_report_slot_state(input_dev, MT_TOOL_FINGER, false);
-        // last_touch_events_collect_common(finger_count, 0);
+        last_touch_events_collect_common(finger_count, 0);
     }
 #else
     input_mt_sync(input_dev);
@@ -814,6 +825,7 @@ static int fts_input_report_b(struct fts_ts_data *ts_data, struct ts_event *even
             /*FTS_DEBUG("fod_finger_skip%d,overlap_area%d,", ts_data->fod_finger_skip, ts_data->overlap_area);*/
             if (!ts_data->fod_finger_skip && ts_data->overlap_area == 100 && !ts_data->suspended) {
                 /*be useful when panel has been resumed */
+                input_report_key(input_dev, BTN_INFO, 1);
                 update_fod_press_status_common(1);
                 FTS_INFO("Report_0x152 resume DOWN");
                 /* mi_disp_set_fod_queue_work(1, true); */
@@ -822,8 +834,8 @@ static int fts_input_report_b(struct fts_ts_data *ts_data, struct ts_event *even
             input_report_abs(input_dev, ABS_MT_TOUCH_MINOR, events[i].minor);
 	    /*input_report_abs(input_dev, ABS_MT_WIDTH_MINOR, ts_data->overlap_area);*/
             /*input_report_abs(input_dev, ABS_MT_TOUCH_MAJOR, events[i].area);*/
-            input_report_abs(input_dev, ABS_MT_POSITION_X, events[i].x * fts_get_super_resolution_factor() / ts_data->pdata->super_resolution_factors);
-            input_report_abs(input_dev, ABS_MT_POSITION_Y, events[i].y * fts_get_super_resolution_factor() / ts_data->pdata->super_resolution_factors);
+            input_report_abs(input_dev, ABS_MT_POSITION_X, events[i].x);
+            input_report_abs(input_dev, ABS_MT_POSITION_Y, events[i].y);
 
             touch_down_point_cur |= (1 << events[i].id);
             touch_point_pre |= (1 << events[i].id);
@@ -834,14 +846,14 @@ static int fts_input_report_b(struct fts_ts_data *ts_data, struct ts_event *even
                           events[i].id, events[i].x, events[i].y,
                           events[i].p, events[i].area);
             }
-            // last_touch_events_collect_common(events[i].id, 1);
+            last_touch_events_collect_common(events[i].id, 1);
         } else {
             input_mt_slot(input_dev, events[i].id);
             input_mt_report_slot_state(input_dev, MT_TOOL_FINGER, false);
             touch_point_pre &= ~(1 << events[i].id);
             if (ts_data->log_level >= 1)
                     FTS_DEBUG("[B]P%d UP!", events[i].id);
-            // last_touch_events_collect_common(events[i].id, 0);
+            last_touch_events_collect_common(events[i].id, 0);
         }
     }
 
@@ -852,7 +864,7 @@ static int fts_input_report_b(struct fts_ts_data *ts_data, struct ts_event *even
                         FTS_DEBUG("[B]P%d UP!", i);
                 input_mt_slot(input_dev, i);
                 input_mt_report_slot_state(input_dev, MT_TOOL_FINGER, false);
-                // last_touch_events_collect_common(i, 0);
+                last_touch_events_collect_common(i, 0);
             }
         }
     }
@@ -1292,12 +1304,12 @@ static void show_raw(u8 *data, u64 cnt, int tx, int rx)
 			j = 0;
 			col++;
 			if (col % TX_PRINT_MAX_NUM == 0) {
-				FTS_DEBUG("TX%d ~ TX%d (cnt:%llu, frame_no:%hu):\n%s",
+				FTS_VERBOSE("TX%d ~ TX%d (cnt:%llu, frame_no:%hu):\n%s",
 						(col - TX_PRINT_MAX_NUM), col - 1, cnt, frame_no, str);
 				memset(str, 0, sizeof(str));
 				sprintf(str + strlen(str), "[FTS]");
 			} else if (i == size - 1) {
-				FTS_DEBUG("TX%d ~ TX%d (cnt:%llu, frame_no:%hu):\n%s",
+				FTS_VERBOSE("TX%d ~ TX%d (cnt:%llu, frame_no:%hu):\n%s",
 						((col / TX_PRINT_MAX_NUM) * TX_PRINT_MAX_NUM), col - 1, cnt, frame_no, str);
 			} else {
 				sprintf(str + strlen(str), "\n[FTS]");
@@ -1381,7 +1393,7 @@ static int fts_irq_read_report(struct fts_ts_data *ts_data)
 			notify_raw_data_update_common(TOUCH_ID);
 			rtc_time64_to_tm(ts.tv_sec, &tm);
 			ic_head_cnt = (tp_frame->thp_frame_buf[2] << 8) + (tp_frame->thp_frame_buf[3]);
-			FTS_DEBUG("frame size: %d, frame data index: %d", ts_data->touch_size, ic_head_cnt);
+			FTS_VERBOSE("frame size: %d, frame data index: %d", ts_data->touch_size, ic_head_cnt);
 			FTS_DEBUG("frame_head %px", (u8 *)&tp_frame->thp_frame_buf);
 			return 0;
 		} else {
@@ -1606,7 +1618,6 @@ static irqreturn_t fts_irq_handler(int irq, void *data)
     struct fts_ts_data *ts_data = fts_data;
     static struct task_struct *touch_task = NULL;
     struct sched_param par = { .sched_priority = MAX_RT_PRIO - 1};
-    int ret;
 
     if (touch_task == NULL) {
         touch_task = current;
@@ -1626,13 +1637,7 @@ static irqreturn_t fts_irq_handler(int irq, void *data)
 //     // touch_irq_boost();
 #endif
 
-    ret = dev_pm_qos_add_request(ts_data->dev,
-                        &ts_data->dev_pm_qos_req_irq,
-                        DEV_PM_QOS_RESUME_LATENCY,
-                        0);
-    if(ret < 0){
-        FTS_ERROR("Touch dev_pm_qos_add_request fail \n");
-    }
+    cpu_latency_qos_add_request(&ts_data->pm_qos_req_irq, 0);
 
     ts_data->intr_jiffies = jiffies;
     fts_prc_queue_work(ts_data);
@@ -1640,6 +1645,18 @@ static irqreturn_t fts_irq_handler(int irq, void *data)
     lpm_disable_for_dev(true, LPM_EVENT_INPUT);
 #endif
     fts_irq_read_report(ts_data);
+
+    if (ts_data->palm_status && fts_data) {
+        u8 palm_value = 0;
+
+        if (fts_read_reg(0x9B, &palm_value) < 0) {
+            FTS_ERROR("read palm data error\n");
+        } else if (palm_value <= 1) {
+            update_palm_sensor_value_common(palm_value);
+            FTS_INFO("update palm data:0x%02X", palm_value);
+        }
+    }
+
     if (ts_data->touch_analysis_support && ts_data->ta_flag) {
         ts_data->ta_flag = 0;
         if (ts_data->ta_buf && ts_data->ta_size)
@@ -1648,7 +1665,7 @@ static irqreturn_t fts_irq_handler(int irq, void *data)
     }
     touch_irq_cpumask(TOUCH_ID);
 
-    dev_pm_qos_remove_request(&ts_data->dev_pm_qos_req_irq);
+    cpu_latency_qos_remove_request(&ts_data->pm_qos_req_irq);
 
     return IRQ_HANDLED;
 }
@@ -1716,22 +1733,12 @@ static int fts_input_pen_init(struct fts_ts_data *ts_data)
 
 static int fts_input_init(struct fts_ts_data *ts_data)
 {
-#if 0
     int ret = 0;
     int key_num = 0;
     struct fts_ts_platform_data *pdata = ts_data->pdata;
-#endif
     struct input_dev *input_dev;
 
     FTS_FUNC_ENTER();
-#if 1
-    input_dev = register_xiaomi_input_dev(TOUCH_ID, fts_get_x_resolution()*fts_get_super_resolution_factor() -1, fts_get_y_resolution()*fts_get_super_resolution_factor() -1, FOCAL_SEC);
-    if (!input_dev) {
-        FTS_ERROR("Failed to allocate memory for input device");
-        return -ENOMEM;
-    }
-    input_set_drvdata(input_dev, ts_data);
-#else
     input_dev = input_allocate_device();
     if (!input_dev) {
         FTS_ERROR("Failed to allocate memory for input device");
@@ -1766,14 +1773,15 @@ static int fts_input_init(struct fts_ts_data *ts_data)
 #else
     input_set_abs_params(input_dev, ABS_MT_TRACKING_ID, 0, 0x0F, 0, 0);
 #endif
-    input_set_abs_params(input_dev, ABS_MT_POSITION_X, pdata->x_min, pdata->x_max - 1, 0, 0);
-    input_set_abs_params(input_dev, ABS_MT_POSITION_Y, pdata->y_min, pdata->y_max - 1, 0, 0);
+    input_set_abs_params(input_dev, ABS_MT_POSITION_X, pdata->x_min, pdata->x_max, 0, 0);
+    input_set_abs_params(input_dev, ABS_MT_POSITION_Y, pdata->y_min, pdata->y_max, 0, 0);
     input_set_abs_params(input_dev, ABS_MT_TOUCH_MAJOR, 0, 0xFF, 0, 0);
 #if FTS_REPORT_PRESSURE_EN
     input_set_abs_params(input_dev, ABS_MT_PRESSURE, 0, 0xFF, 0, 0);
 #endif
     input_set_capability(input_dev, EV_KEY, KEY_WAKEUP);
     input_set_capability(input_dev, EV_KEY, KEY_GOTO);
+    input_set_capability(input_dev, EV_KEY, BTN_INFO);
 #ifdef FTS_TOUCHSCREEN_FOD
     input_set_abs_params(input_dev, ABS_MT_WIDTH_MAJOR, pdata->x_min, pdata->x_max - 1, 0, 0);
     input_set_abs_params(input_dev, ABS_MT_WIDTH_MINOR, pdata->x_min, pdata->x_max - 1, 0, 0);
@@ -1787,7 +1795,6 @@ static int fts_input_init(struct fts_ts_data *ts_data)
         input_dev = NULL;
         return ret;
     }
-#endif
 #if FTS_PEN_EN
     ret = fts_input_pen_init(ts_data);
     if (ret) {
@@ -1983,7 +1990,7 @@ static int fts_power_source_ctrl_simplify(struct fts_ts_data *ts_data, int enabl
 				if (ret)
 					FTS_ERROR("enable avdd regulator failed,ret=%d", ret);	/* L1969 */
 				else
-					FTS_INFO("successs to enable avdd");			/* L1971 */
+					FTS_INFO("successs to enable avdd\n");			/* L1971 */
 			}
 			if (gpio_is_valid(ts_data->pdata->avdd_gpio)) {
 				struct gpio_desc *avdd_desc =
@@ -1998,9 +2005,9 @@ static int fts_power_source_ctrl_simplify(struct fts_ts_data *ts_data, int enabl
 				if (ret)
 					FTS_ERROR("enable iovdd regulator failed,ret=%d", ret);	/* L1981 */
 				else
-					FTS_INFO("successs to enable iovdd");			/* L1983 */
+					FTS_INFO("successs to enable iovdd\n");			/* L1983 */
 			} else {
-				FTS_ERROR("failed to get iovdd regulator");
+				FTS_ERROR("failed to get iovdd regulator\n");
 			}
 			ts_data->power_disabled = false;
 		}
@@ -2011,7 +2018,7 @@ static int fts_power_source_ctrl_simplify(struct fts_ts_data *ts_data, int enabl
 				if (ret)
 					FTS_ERROR("disable iovdd regulator failed,ret=%d", ret);	/* L1995 */
 				else
-					FTS_INFO("%s: successs to disable iovdd", __func__);	/* L1997 */
+					FTS_INFO("%s: successs to disable iovdd\n", __func__);	/* L1997 */
 			}
 			usleep_range(3000, 3100);
 			if (!IS_ERR_OR_NULL(ts_data->avdd)) {
@@ -2019,7 +2026,7 @@ static int fts_power_source_ctrl_simplify(struct fts_ts_data *ts_data, int enabl
 				if (ret)
 					FTS_ERROR("disable avdd regulator failed,ret=%d", ret);	/* L2007 */
 				else
-					FTS_INFO("successs to disable avdd");			/* L2009 */
+					FTS_INFO("successs to disable avdd\n");			/* L2009 */
 			}
 			if (gpio_is_valid(ts_data->pdata->avdd_gpio)) {
 				struct gpio_desc *avdd_desc =
@@ -2365,7 +2372,7 @@ static int fts_parse_dt(struct device *dev, struct fts_ts_platform_data *pdata)
             pdata->max_touch_number = temp_val;
     }
 
-    FTS_INFO("max touch number:%d, irq gpio:%d, reset gpio:%d",
+    FTS_DEBUG("max touch number:%d, irq gpio:%d, reset gpio:%d",
              pdata->max_touch_number, pdata->irq_gpio, pdata->reset_gpio);
 
 #ifdef FTS_XIAOMI_TOUCHFEATURE
@@ -2410,7 +2417,7 @@ static void fts_set_charge_state(int status)
 		if (ret < 0) {
 			FTS_ERROR("failed to set power supply status:%d", fts_data->charger_status);
 		} else {
-			FTS_INFO("success to set power supply status:%d", fts_data->charger_status);
+			FTS_DEBUG("success to set power supply status:%d", fts_data->charger_status);
 		}
 	}else {
 		FTS_INFO("charger usb out");
@@ -2418,7 +2425,7 @@ static void fts_set_charge_state(int status)
 		if (ret < 0) {
 			FTS_ERROR("failed to set power supply status:%d", fts_data->charger_status);
 		} else {
-			FTS_INFO("success to set power supply status:%d", fts_data->charger_status);
+			FTS_DEBUG("success to set power supply status:%d", fts_data->charger_status);
 		}
 	}
 }
@@ -2475,9 +2482,17 @@ static noinline void fts_update_gesture_state(struct fts_ts_data *ts_data, int b
 		ts_data->gesture_cmd &= ~(1 << cmd_shift);
 	}
 
-	FTS_DEBUG("AOD: %d DoubleClick: %d ", ts_data->gesture_status>>1 & 0x01, ts_data->gesture_status & 0x01);
-	FTS_INFO("gesture state:0x%02X, write cmd:0x%02X", ts_data->gesture_status, ts_data->gesture_cmd);
-	ts_data->gesture_support = ts_data->gesture_status != 0 ? ENABLE : DISABLE;
+	if (ts_data->suspended) {
+		if (fts_debug_log_level)
+			FTS_ERROR("TP is suspended, do not update gesture state");
+		ts_data->gesture_cmd_delay = true;
+		if (fts_debug_log_level >= 3)
+			FTS_INFO("delay gesture state:0x%02X, delay write cmd:0x%02X", ts_data->gesture_status, ts_data->gesture_cmd);
+	} else {
+		FTS_INFO("AOD: %d DoubleClick: %d ", ts_data->gesture_status>>1 & 0x01, ts_data->gesture_status & 0x01);
+		FTS_INFO("gesture state:0x%02X, write cmd:0x%02X", ts_data->gesture_status, ts_data->gesture_cmd);
+		ts_data->gesture_support = ts_data->gesture_status != 0 ? ENABLE : DISABLE;
+	}
 	mutex_unlock(&ts_data->input_dev->mutex);
 }
 
@@ -2883,15 +2898,8 @@ static void fts_set_cur_value(int mode_input, int *value_input)
 		FTS_INFO("tp is suspend, skip set_cur_value: touch mode:%d, value:%d", mode, value);
 		return;
 	}
-	if (ic_in_selftest) {
-		FTS_INFO("tp is in selftest, skip set_cur_value: touch mode:%d, value:%d", mode, value);
-		return;
-	}
 
-	if (mode_input != DATA_MODE_153)
-		FTS_INFO("touch mode:%d, value:%d", mode, value);
-	else
-		FTS_DEBUG("touch mode:%d, value:%d", mode, value);
+	FTS_INFO("touch mode:%d, value:%d", mode, value);
 	if (mode == DATA_MODE_9) {
 		FTS_INFO("Mode:DATA_MODE_9  Report_Rate_status = %d", value);
 		if (value == 0) {
@@ -2990,6 +2998,7 @@ static void fts_set_cur_value(int mode_input, int *value_input)
 		update_weak_doubletap_value(value);
 		return;
 	}
+	FTS_WARNING("not support mode!");
 	return;
 }
 
@@ -3196,12 +3205,6 @@ static int fts_touch_doze_analysis(int value)
 	}
 
 	return result;
-}
-
-int fts_touch_log_level_control(int value)
-{
-	fts_debug_log_level = value;
-	return 0;
 }
 
 static void fts_charger_status_recovery(struct fts_ts_data *ts_data)
@@ -3496,32 +3499,75 @@ int fts_ic_fw_version(char *fw_version_buf)
 int fts_ic_self_test(char *type, int *result)
 {
 	int retval = 0;//0 invalid; 1 fail; 2 pass
+	int ret = 0;
+	int i = 0;
+	struct fts_ts_data *ts_data = fts_data;
 
-	ic_in_selftest = 1;
-
-	if ((!strncmp("short", type, 5) || !strncmp("open", type, 4))) {
-		if (!strncmp("short", type, 5)) {
-			retval = fts_ftest->func->short_test();
-		} else {
-			retval = fts_ftest->func->open_test();
-		}
-	} else if (!strncmp("i2c", type, 3) || !strncmp("spi", type, 3)) {
-		retval = fts_ftest->func->spi_test();
+	if (!ts_data || !fts_ftest || !fts_ftest->func) {
+		FTS_ERROR("invalid params");
+		return -EINVAL;
+	}
+	if (ts_data->suspended) {
+		FTS_INFO("In suspend, no test, return now");
+		return -EINVAL;
 	}
 
-	ic_in_selftest = 0;
+	mutex_lock(&ts_data->input_dev->mutex);
+	fts_irq_disable();
+	ic_self_test_flag = 1;
+	FTS_DEBUG("enter ic_self_test_flag %d", ic_self_test_flag);
+
+	ret = fts_test_main_init();
+	if (ret < 0) {
+		pr_err("[FTS_TS/E][TEST]%s:" "fts_test_main_init error." "\n", __func__);
+		goto selftest_out;
+	}
+	ret = fts_test_get_testparam_from_ini("Conf_MultipleTest.ini");
+	if (ret < 0) {
+		pr_err("[FTS_TS/E][TEST]%s:" "get testparam fail" "\n", __func__);
+		goto selftest_out;
+	}
+
+	if (!strncmp("short", type, 5) && fts_ftest->func->short_test) {
+		retval = fts_ftest->func->short_test();
+	} else if (!strncmp("open", type, 4) && fts_ftest->func->open_test) {
+		retval = fts_ftest->func->open_test();
+	} else if (!strncmp("i2c", type, 3)) {
+		retval = fts_ftest->func->spi_test();
+	} else {
+		retval = 0;
+	}
+
+	fts_test_main_exit();
+
+	fts_test_malloc_free_thr(fts_ftest, false);
+
+	for (i = 0; i < fts_ftest->testdata.item_count; i++) {
+		if (fts_ftest->testdata.info[i].data) {
+			vfree(fts_ftest->testdata.info[i].data);
+			fts_ftest->testdata.info[i].data = NULL;
+		}
+	}
+
+	if (fts_ftest->buffer) {
+		vfree(fts_ftest->buffer);
+		fts_ftest->buffer = NULL;
+	}
+
+	vfree((void *)fts_ftest->reserved_bf0[0]);
+	fts_ftest->reserved_bf0[0] = 0;
+
+	fts_ftest->func->free_item_data(fts_ftest);
+
+	enter_work_mode();
+
+selftest_out:
+	fts_irq_enable();
+	mutex_unlock(&ts_data->input_dev->mutex);
+	ic_self_test_flag = 0;
+	FTS_DEBUG("enter ic_self_test_flag %d", ic_self_test_flag);
 
 	*result = retval;
-
-	if (retval == 2) {
-		FTS_INFO("tp selftest pass");
-	} else if (retval == 1) {
-		FTS_ERROR("tp selftest fail");
-	} else if (retval == 0) {
-		FTS_ERROR("tp selftest invalid");
-	} else {
-		FTS_ERROR("tp selftest error");
-	}
 
 	return 0;
 }
@@ -3808,12 +3854,272 @@ int fts_thp_ic_read_interfaces(u8 addr, u8* value, int value_len)
 
 int fts_htc_ic_setModeValue(common_data_t *common_data)
 {
-        return 0;
+	int mode = common_data->mode;
+	int value_len = common_data->data_len;
+	s32 *value = common_data->data_buf;
+	int i = 0;
+
+	FTS_INFO("mode: %d", mode);
+	for (i = 0; i < value_len; i++)
+		FTS_INFO("value[i:%d]:%x", i, value[i]);
+
+	if (mode < THP_IC_CMD_BASE) {
+		FTS_ERROR("mode is error!!\n");
+		return -1;
+	}
+
+	if (focal_get_ic_self_test_mode()) {
+		FTS_INFO("tp is in open/short test");
+		return 0;
+	}
+
+	htc_ic_mode = mode;
+
+	switch (mode) {
+	case IC_MODE_0:
+		return fts_thp_ic_write_interfaces(SET_IDLE_THD_TYPE, value, value_len);
+	case IC_MODE_1:
+		return fts_thp_ic_write_interfaces(SET_IDLE_RATE_TYPE, value, value_len);
+	case IC_MODE_2:
+	case IC_MODE_3:
+	case IC_MODE_4:
+		return fts_thp_ic_write_interfaces(SET_NULL_MODE_TYPE, value, value_len);
+	case IC_MODE_5:
+		return fts_thp_ic_write_interfaces(SET_FOD_EN_TYPE, value, value_len);
+	case IC_MODE_6:
+		return fts_thp_ic_write_interfaces(SET_REPORT_RATE_TYPE, value, value_len);
+	case IC_MODE_7:
+		return fts_thp_ic_write_interfaces(SET_SCAN_FREQ_TYPE, value, value_len);
+	case IC_MODE_8:
+		return fts_thp_ic_write_interfaces(SET_SCAN_FREQ_HOPPING_EN_TYPE, value, value_len);
+	case IC_MODE_9:
+		return fts_thp_ic_write_interfaces(SET_AFE_EN_TYPE, value, value_len);
+	case IC_MODE_10:
+		return fts_thp_ic_write_interfaces(SET_MC_SCAN_EN_TYPE, value, value_len);
+	case IC_MODE_11:
+		return fts_thp_ic_write_interfaces(SET_SC_SCAN_EN_TYPE, value, value_len);
+	case IC_MODE_12:
+		return fts_thp_ic_write_interfaces(SET_MC_CALIBRATION_EN_TYPE, value, value_len);
+	case IC_MODE_13:
+		return fts_thp_ic_write_interfaces(SET_SC_CALIBRATION_EN_TYPE, value, value_len);
+	case IC_MODE_14:
+		return fts_thp_ic_write_interfaces(SET_NULL_MODE_TYPE, value, value_len);
+	case IC_MODE_15:
+		return fts_thp_ic_write_interfaces(SET_INT_STATE_TYPE, value, value_len);
+	case IC_MODE_16:
+		return fts_thp_ic_write_interfaces(SET_BASE_REFRESH_EN_TYPE, value, value_len);
+	case IC_MODE_17:
+		return fts_thp_ic_write_interfaces(SET_FRAME_DATA_TYPE_TYPE, value, value_len);
+	case IC_MODE_18:
+		return fts_thp_ic_write_interfaces(SET_GAME_MODE_EN_TYPE, value, value_len);
+	case IC_MODE_19:
+		return fts_thp_ic_write_interfaces(SET_CHARGING_STATUS_EN_TYPE, value, value_len);
+	case IC_MODE_20:
+		break;
+	case IC_MODE_21:
+		return fts_thp_ic_write_interfaces(SET_GESTURE_EN_TYPE, value, value_len);
+	case IC_MODE_22:
+		return fts_thp_ic_write_interfaces(SET_CHLICK_GESTURE_EN_TYPE, value, value_len);
+	case IC_MODE_23:
+		return fts_thp_ic_write_interfaces(SET_DOUBLE_CHLICK_EN_TYPE, value, value_len);
+	case IC_MODE_24:
+		return fts_thp_ic_write_interfaces(SET_FLAG_BUF_TYPE, value, value_len);
+	case IC_MODE_25:
+	case IC_MODE_26:
+	case IC_MODE_27:
+	case IC_MODE_28:
+	case IC_MODE_29:
+	case IC_MODE_30:
+		return fts_thp_ic_write_interfaces(SET_NULL_MODE_TYPE, value, value_len);
+	case IC_MODE_31:
+		return fts_thp_ic_write_interfaces(SET_IC_RUN_STEP_TYPE, value, value_len);
+	case IC_MODE_32:
+		return fts_thp_ic_write_interfaces(SET_NULL_MODE_TYPE, value, value_len);
+	case IC_MODE_33:
+		return fts_thp_ic_write_interfaces(SET_IC_LOG_LEVEL_TYPE, value, value_len);
+	case IC_MODE_34:
+		return fts_thp_ic_write_interfaces(SET_IC_CALIBRATEION_TYPE, value, value_len);
+	case IC_MODE_35:
+		return fts_thp_ic_write_interfaces(SET_IC_SELF_TEST_TYPE, value, value_len);
+	case IC_MODE_36:
+		return fts_thp_ic_write_interfaces(SET_IC_SOFT_RETEST_TYPE, value, value_len);
+	case IC_MODE_37:
+		return fts_thp_ic_write_interfaces(SET_SCAN_SLOPE_TYPE, value, value_len);
+	case IC_MODE_38:
+		return fts_thp_ic_write_interfaces(SET_SCAN_VOLTAGE_TYPE, value, value_len);
+	case IC_MODE_39:
+		return fts_thp_ic_write_interfaces(SET_SCAN_NUM_TYPE, value, value_len);
+	case IC_MODE_40:
+		return fts_thp_ic_write_interfaces(SET_SCAN_FREQ_NUM_TYPE, value, value_len);
+	case IC_MODE_41:
+		return fts_thp_ic_write_interfaces(SET_IC_WORK_MODE_TYPE, value, value_len);
+	case IC_MODE_42:
+		return fts_thp_ic_write_interfaces(SET_FILTER_LEVEL_TYPE, value, value_len);
+	case IC_MODE_43:
+		return fts_thp_ic_write_interfaces(SET_RAW_TYPE_TYPE, value, value_len);
+	case IC_MODE_44:
+		return fts_thp_ic_write_interfaces(SET_OPEN_TRANSPORT_MODE_TYPE, value, value_len);
+	case IC_MODE_45:
+		return fts_thp_ic_write_interfaces(SET_CRC_EN_TYPE, value, value_len);
+	case IC_MODE_46:
+	case IC_MODE_47:
+	case IC_MODE_48:
+		return fts_thp_ic_write_interfaces(0x2, value, value_len);
+	}
+
+	return 0;
 }
 
 int fts_htc_ic_getModeValue(common_data_t *common_data)
 {
-        return 0;
+	int mode = common_data->mode;
+	int value_len = common_data->data_len;
+	s32 *value = common_data->data_buf;
+
+	FTS_INFO("mode:%d, value:%s, value_len:%d", mode, (char *)value, value_len);
+
+	if (mode < THP_IC_CMD_BASE) {
+		FTS_ERROR("mode is error!!\n");
+		return -1;
+	}
+
+	htc_ic_mode = mode;
+
+	switch (mode) {
+	case IC_MODE_0:
+		fts_thp_ic_read_interfaces(SET_IDLE_THD_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_1:
+		fts_thp_ic_read_interfaces(SET_IDLE_RATE_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_2:
+	case IC_MODE_3:
+	case IC_MODE_4:
+		fts_thp_ic_read_interfaces(SET_NULL_MODE_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_5:
+		fts_thp_ic_read_interfaces(SET_FOD_EN_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_6:
+		fts_thp_ic_read_interfaces(SET_REPORT_RATE_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_7:
+		fts_thp_ic_read_interfaces(SET_SCAN_FREQ_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_8:
+		fts_thp_ic_read_interfaces(SET_SCAN_FREQ_HOPPING_EN_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_9:
+		fts_thp_ic_read_interfaces(SET_AFE_EN_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_10:
+		fts_thp_ic_read_interfaces(SET_MC_SCAN_EN_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_11:
+		fts_thp_ic_read_interfaces(SET_SC_SCAN_EN_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_12:
+		fts_thp_ic_read_interfaces(SET_MC_CALIBRATION_EN_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_13:
+		fts_thp_ic_read_interfaces(SET_SC_CALIBRATION_EN_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_14:
+		fts_thp_ic_read_interfaces(SET_NULL_MODE_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_15:
+		fts_thp_ic_read_interfaces(SET_INT_STATE_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_16:
+		fts_thp_ic_read_interfaces(SET_BASE_REFRESH_EN_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_17:
+		fts_thp_ic_read_interfaces(SET_FRAME_DATA_TYPE_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_18:
+		fts_thp_ic_read_interfaces(SET_GAME_MODE_EN_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_19:
+		fts_thp_ic_read_interfaces(SET_CHARGING_STATUS_EN_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_20:
+		break;
+	case IC_MODE_21:
+		fts_thp_ic_read_interfaces(SET_GESTURE_EN_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_22:
+		fts_thp_ic_read_interfaces(SET_CHLICK_GESTURE_EN_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_23:
+		fts_thp_ic_read_interfaces(SET_DOUBLE_CHLICK_EN_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_24:
+		fts_thp_ic_read_interfaces(SET_FLAG_BUF_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_25:
+	case IC_MODE_26:
+	case IC_MODE_27:
+	case IC_MODE_28:
+	case IC_MODE_29:
+	case IC_MODE_30:
+		fts_thp_ic_read_interfaces(SET_NULL_MODE_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_31:
+		fts_thp_ic_read_interfaces(SET_IC_RUN_STEP_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_32:
+		fts_thp_ic_read_interfaces(SET_NULL_MODE_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_33:
+		fts_thp_ic_read_interfaces(SET_IC_LOG_LEVEL_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_34:
+		fts_thp_ic_read_interfaces(SET_IC_CALIBRATEION_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_35:
+		fts_thp_ic_read_interfaces(SET_IC_SELF_TEST_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_36:
+		fts_thp_ic_read_interfaces(SET_IC_SOFT_RETEST_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_37:
+		fts_thp_ic_read_interfaces(SET_SCAN_SLOPE_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_38:
+		fts_thp_ic_read_interfaces(SET_SCAN_VOLTAGE_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_39:
+		fts_thp_ic_read_interfaces(SET_SCAN_NUM_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_40:
+		fts_thp_ic_read_interfaces(SET_SCAN_FREQ_NUM_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_41:
+		fts_thp_ic_read_interfaces(SET_IC_WORK_MODE_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_42:
+		fts_thp_ic_read_interfaces(SET_FILTER_LEVEL_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_43:
+		fts_thp_ic_read_interfaces(SET_RAW_TYPE_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_44:
+		fts_thp_ic_read_interfaces(SET_OPEN_TRANSPORT_MODE_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_45:
+		fts_thp_ic_read_interfaces(SET_CRC_EN_TYPE, (u8 *)value, value_len);
+		break;
+	case IC_MODE_46:
+	case IC_MODE_47:
+	case IC_MODE_48:
+		fts_thp_ic_read_interfaces(0x2, (u8 *)value, value_len);
+		break;
+	case IC_MODE_49:
+		fts_thp_ic_read_interfaces(SET_TOUCH_IC_INFO_TYPE, (u8 *)value, value_len);
+		break;
+	}
+
+	return 0;
 }
 
 int fts_lockdown_info_read(u8 *lockdown_info_buf)
@@ -3926,9 +4232,9 @@ void fts_init_hardware_param(void)
 	hardware_param.raw_data_page_size = 5;
 	hardware_param.raw_data_buf_size = 5;
 	memset(hardware_param.config_file_name, 0, 64);
-	memcpy(hardware_param.config_file_name, "pandora_focal_thp_config.ini", strlen("pandora_focal_thp_config.ini"));
+	memcpy(hardware_param.config_file_name, "rodin_fts_thp_config.ini", strlen("rodin_fts_thp_config.ini"));
 	memset(hardware_param.driver_version, 0, 64);
-	memcpy(hardware_param.driver_version, FOCAL_DRIVER_VERSION, strlen(FOCAL_DRIVER_VERSION));
+	memcpy(hardware_param.driver_version, "FT3683:2025.04.23-001", strlen("FT3683:2025.04.23-001"));
 	/* save lockdown type: u8 */
 	/* init lockdown_info/fw_version in fw_upgrade_work for the right data*/
 	fts_lockdown_info_read(hardware_param.lockdown_info);
@@ -4325,7 +4631,7 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
     int pdata_size = sizeof(struct fts_ts_platform_data);
 
     FTS_FUNC_ENTER();
-    FTS_INFO("%s", FTS_DRIVER_VERSION);
+    FTS_ALWAYS("%s", FTS_DRIVER_VERSION);
     ts_data->pdata = kzalloc(pdata_size, GFP_KERNEL);
     if (!ts_data->pdata) {
         FTS_ERROR("allocate memory for platform_data fail");
@@ -4384,7 +4690,7 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
 
     ret = fts_gpio_configure(ts_data);
     if (ret) {
-        FTS_ERROR("[DIS-TF-TOUCH] configure the gpios fail");
+        FTS_ERROR("failed init gpio");
         goto err_gpio_config;
     }
 
@@ -4433,9 +4739,9 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
     }
 
 #ifdef TPDEBUG_IN_D
-    ts_data->tpdbg_dentry = debugfs_create_dir("tp_debug_1", NULL);
+    ts_data->tpdbg_dentry = debugfs_create_dir("tp_debug", NULL);
     if (IS_ERR_OR_NULL(ts_data->tpdbg_dentry))
-		FTS_ERROR("create tp_debug_1 dir fail");
+		FTS_ERROR("create tp_debug dir fail");
 
     if (IS_ERR_OR_NULL(debugfs_create_file("switch_state", 0660,
 			ts_data->tpdbg_dentry, ts_data, &tpdbg_operations)))
@@ -4510,6 +4816,8 @@ if (ts_data->fts_tp_class == NULL) {
 
 	ts_data->charger_status = -1;
 
+	fts_init_xiaomi_touchfeature_v3(ts_data);
+
 	fts_scp_tp_param.param0 = 2;
 	fts_scp_tp_param.unknown_04 = 211;
 	fts_scp_tp_param.unknown_0c = 26;
@@ -4517,11 +4825,12 @@ if (ts_data->fts_tp_class == NULL) {
 	fts_scp_tp_param.unknown_14[1] = 9;
 	fts_scp_tp_param.unknown_14[2] = 1;
 	fts_scp_tp_param.unknown_14[3] = 0;
+
+	FTS_INFO("mtk_scp_touch_init in probe");
+
 	fts_scp_tp_init();
 
-	/*fts_init_xiaomi_touchfeature_v3 in fw_upgrade_work*/
-	/*fts_init_xiaomi_touchfeature_v3(ts_data);
-	fts_enable_touch_raw(1);*/
+	/*fts_enable_touch_raw(1);*/
 
 	FTS_FUNC_EXIT();
 	return 0;
@@ -4538,11 +4847,7 @@ err_power_init:
 err_gpio_config:
 	kfree_safe(ts_data->touch_buf);
 err_buffer_init:
-#if 1
-	unregister_xiaomi_input_dev(TOUCH_ID);
-#else
 	input_unregister_device(ts_data->input_dev);
-#endif
 #if FTS_PEN_EN
 	input_unregister_device(ts_data->pen_dev);
 #endif
@@ -4618,11 +4923,12 @@ static int fts_ts_remove_entry(struct fts_ts_data *ts_data)
     return 0;
 }
 
-static int fts_ts_suspend(struct device *dev)
+static __attribute__((always_inline)) inline int fts_ts_suspend(struct device *dev)
 {
 	int ret = 0;
 	struct fts_ts_data *ts_data = fts_data;
-	FTS_FUNC_ENTER();
+	if (fts_debug_log_level >= 3)
+		FTS_INFO("Enter, scptp_cur_state=%d", fts_scp_tp_param.param0);
 	if (ts_data->suspended) {
 		FTS_INFO("Already in suspend state");
 		return 0;
@@ -4631,12 +4937,32 @@ static int fts_ts_suspend(struct device *dev)
 		FTS_INFO("fw upgrade in process, can't suspend");
 		return 0;
 	}
+	enable_temperature_detection_func(TOUCH_ID, false);
+	if (ts_data->palm_status) {
+		if (fts_debug_log_level >= 3)
+			FTS_INFO("palm sensor ON, switch to OFF");
+		update_palm_sensor_value_common(0);
+		if (!IS_ERR(ts_data)) {
+			ret = fts_write_reg(0x9A, 0);
+			if (ret < 0) {
+				if (fts_debug_log_level)
+					FTS_ERROR("Set palm sensor switch failed!\n");
+			} else if (fts_debug_log_level >= 3) {
+				FTS_INFO("Set palm sensor switch: %d\n", 0);
+			}
+		}
+	}
+	if (ts_data->gesture_cmd_delay) {
+		if (fts_debug_log_level >= 3)
+			FTS_INFO("suspended gesture state:0x%02X, write cmd:0x%02X", ts_data->gesture_status, ts_data->gesture_cmd);
+		ts_data->gesture_support = ts_data->gesture_status != 0 ? ENABLE : DISABLE;
+		ts_data->gesture_cmd_delay = false;
+	}
 #ifdef FTS_XIAOMI_TOUCHFEATURE
 	ts_data->fod_status = driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_10);
 	ts_data->aod_status = driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_11);
 	ts_data->doubletap_status = driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_14);
-	FTS_INFO("fod_status:%d, doubletap_status:%d, aod_status:%d", ts_data->fod_status, ts_data->doubletap_status, ts_data->aod_status);
-	if ((ts_data->fod_status != 0 && ts_data->fod_status != -1 && ts_data->fod_status != 100) || ts_data->doubletap_status || ts_data->aod_status) {
+	if ((ts_data->fod_status != 0 && ts_data->fod_status != -1) || ts_data->doubletap_status || ts_data->aod_status) {
 		ts_data->gesture_support = 1;
 	}
 	/*Fod_status is 0 when the fingerprint is closed after locking the screen*/
@@ -4645,14 +4971,14 @@ static int fts_ts_suspend(struct device *dev)
 	}
 #endif
 #ifdef FTS_TOUCHSCREEN_FOD
+	ts_data->fod_status = driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_10);
 	if ((ts_data->fod_status == -1 || ts_data->fod_status == 100)) {
 		FTS_INFO("clear CF reg");
 		 ret = fts_fod_reg_write(FTS_REG_GESTURE_FOD_ON, false);
 		if (ret < 0)
 			FTS_ERROR("%s fts_fod_reg_write failed\n", __func__);
 	}
-	if ((ts_data->fod_status != -1 && ts_data->fod_status != 100 && ts_data->fod_status != 0)) {
-		FTS_INFO("write CF reg");
+	if ((ts_data->fod_status != -1 && ts_data->fod_status != 100)) {
 		ret = fts_fod_reg_write(FTS_REG_GESTURE_FOD_ON, true);
 		if (ret < 0)
 			FTS_ERROR("%s fts_fod_reg_write failed\n", __func__);
@@ -4666,7 +4992,7 @@ static int fts_ts_suspend(struct device *dev)
 	ts_data->poweroff_on_sleep = true;
 #endif
 
-	FTS_INFO("gesture_support:%d  poweroff_on_sleep:%d ", ts_data->gesture_support, ts_data->poweroff_on_sleep);
+	FTS_INFO("%s : gesture_support:%d  poweroff_on_sleep:%d ", __func__, ts_data->gesture_support, ts_data->poweroff_on_sleep);
 	if (ts_data->gesture_support && !ts_data->poweroff_on_sleep)
 		fts_gesture_suspend(ts_data);
 	else {
@@ -4675,43 +5001,48 @@ static int fts_ts_suspend(struct device *dev)
 		ret = fts_write_reg(FTS_REG_POWER_MODE, FTS_REG_POWER_MODE_SLEEP);
 		ts_data->poweroff_on_sleep = true;
 		if (ret < 0)
-			FTS_ERROR("set TP to sleep mode fail, ret=%d", ret);
+			FTS_ERROR("failed send sleep cmd, ret=%d", ret);
 	}
 #ifdef CONFIG_FACTORY_BUILD
 	FTS_INFO("[%s] factory disable power", __func__);
 	fts_power_source_ctrl(ts_data, DISABLE);
 #endif
-	ts_data->finger_in_fod = false;
 
-	if (ts_data->gesture_status) {
-		fts_gesture_10diff_reg_write(0);
-		if (!fts_scp_tp_mistouch_close && fts_scp_tp_param.param0 >= 2) {
-			ret = fts_scp_tp_switch(1);
-			if (ret)
-				FTS_ERROR("scp_tp_switch fail, ret=%d", ret);
-		}
+	if (fts_scp_tp_mistouch_close) {
+		if (ts_data->gesture_support)
+			fts_gesture_10diff_reg_write(0);
+	} else if (fts_scp_tp_param.param0 >= 2 && ts_data->gesture_support) {
+		ret = fts_scp_tp_switch(1);
+		if (ret)
+			FTS_ERROR("scp_tp_switch fail, ret=%d", ret);
+	}
+	if (fts_scp_tp_param.param0 <= 1) {
+		if (fts_debug_log_level)
+			FTS_ERROR("scp_tp_switch fail, scptp_cur_state=%d\n", fts_scp_tp_param.param0);
 	}
 
 	fts_release_all_finger();
 	ts_data->suspended = true;
 	/*notify thp for suspend state*/
-	FTS_FUNC_EXIT();
+	FTS_INFO("Exit");
 	return 0;
 }
 
-static int fts_ts_resume(struct device *dev)
+static __attribute__((always_inline)) inline int fts_ts_resume(struct device *dev)
 {
 	/*u8 id = 0;*/
 	/*int i = 0;*/
+	int ret = 0;
 	struct fts_ts_data *ts_data = fts_data;
-	FTS_FUNC_ENTER();
+	if (fts_debug_log_level >= 3)
+		FTS_INFO("Enter, scptp_cur_state=%d", fts_scp_tp_param.param0);
 	if (!ts_data->suspended) {
 		FTS_DEBUG("Already in awake state");
 		return 0;
 	}
 	if (fts_scp_tp_param.param0 >= 2 &&
 	    (fts_scp_tp_param.param0 == 3 || !fts_scp_tp_mistouch_close)) {
-		int ret = fts_scp_tp_switch(0);
+		ret = fts_scp_tp_switch(0);
 
 		if (ret)
 			FTS_ERROR("scp_tp_switch fail, ret=%d", ret);
@@ -4719,8 +5050,9 @@ static int fts_ts_resume(struct device *dev)
 	ts_data->suspended = false;
 #ifndef CONFIG_FACTORY_BUILD
 #ifdef FTS_TOUCHSCREEN_FOD
-	FTS_INFO("%s finger_in_fod:%d fod_finger_skip:%d\n", __func__, ts_data->finger_in_fod, ts_data->fod_finger_skip);
-	if (!ts_data->finger_in_fod && !ts_data->fod_finger_skip) {
+	if (ts_data->finger_in_fod || ts_data->fod_finger_skip) {
+		FTS_INFO("%s finger_in_fod:%d fod_finger_skip:%d\n", __func__, ts_data->finger_in_fod, ts_data->fod_finger_skip);
+	} else {
 		FTS_INFO("resume reset");
 		fts_reset_proc(40);
 		fts_recover_after_reset();
@@ -4739,11 +5071,26 @@ static int fts_ts_resume(struct device *dev)
 		fts_release_all_finger();
 #endif
 	}
+	enable_temperature_detection_func(TOUCH_ID, true);
+	fts_set_thermal_temp(0, true);
 	fts_ex_mode_recovery(ts_data);
 	fts_esdcheck_resume(ts_data);
+	if (ts_data->palm_status) {
+		if (!IS_ERR(ts_data)) {
+			ret = fts_write_reg(0x9A, 5);
+			if (ret < 0) {
+				if (fts_debug_log_level)
+					FTS_ERROR("Set palm sensor switch failed!\n");
+			} else if (fts_debug_log_level >= 3) {
+				FTS_INFO("Set palm sensor switch: %d\n", 1);
+			}
+		}
+		if (fts_debug_log_level >= 3)
+			FTS_INFO("palm sensor OFF, switch to ON");
+	}
 	/* enable charger mode */
 	if (ts_data->charger_status)
-		fts_write_reg(FTS_REG_CHARGER_MODE_EN, true);
+		fts_charger_on(ts_data, true);
 	if (ts_data->gesture_support && !ts_data->poweroff_on_sleep)
 		fts_gesture_resume(ts_data);
 	fts_irq_enable();
@@ -4751,7 +5098,7 @@ static int fts_ts_resume(struct device *dev)
 #ifdef FTS_TOUCHSCREEN_FOD
 	fts_gesture_reg_write(FTS_REG_GESTURE_DOUBLETAP_ON, false);
 #endif
-	FTS_FUNC_EXIT();
+	FTS_INFO("Exit");
 	return 0;
 }
 
@@ -4793,7 +5140,7 @@ static int fts_ts_probe(struct spi_device *spi)
     int ret = 0;
     struct fts_ts_data *ts_data = NULL;
 
-    FTS_INFO("Touch Screen(SPI BUS) driver probe...");
+    FTS_ALWAYS("Touch Screen(SPI BUS) driver probe...");
 
     ret = gpio_request(PANEL_ID_DET2, "fts-det1");
     if (!ret) {
@@ -4803,7 +5150,7 @@ static int fts_ts_probe(struct spi_device *spi)
 
     		FTS_INFO("gpio_det1 = %d", gpio_det1);
     		if (gpio_det1 != 1) {
-    			FTS_INFO("TP is not focal!");
+    			FTS_INFO("TP is not focal!\n");
     			return -ENODEV;
     		}
     	} else {
@@ -4824,7 +5171,7 @@ static int fts_ts_probe(struct spi_device *spi)
     spi->bits_per_word = 8;
     ret = spi_setup(spi);
     if (ret) {
-        FTS_ERROR("[DIS-TF-TOUCH] spi setup fail");
+        FTS_ERROR("spi setup fail");
         return ret;
     }
 
@@ -4850,7 +5197,7 @@ static int fts_ts_probe(struct spi_device *spi)
 
     ret = fts_ts_probe_entry(ts_data);
     if (ret) {
-        FTS_ERROR("[DIS-TF-TOUCH] Touch Screen(SPI BUS) driver probe fail");
+        FTS_ERROR("Touch Screen(SPI BUS) driver spi probe out failed");
         kfree_safe(ts_data);
         return ret;
     }

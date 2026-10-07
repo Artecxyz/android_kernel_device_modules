@@ -377,7 +377,6 @@ int fts_gesture_readdata(struct fts_ts_data *ts_data, u8 *touch_buf)
 	return 0;
 }
 
-
 void fts_gesture_recovery(struct fts_ts_data *ts_data)
 {
     if (ts_data->gesture_support && ts_data->suspended) {
@@ -425,7 +424,7 @@ int fts_fod_reg_write(u8 mask, bool enable)
 			reg_value &= ~mask;
 		/* If the value in the register is equal to the modified value, skip writing to the register */
 		if (reg_value == reg_value_last_time) {
-			FTS_DEBUG("reg 0xCF do not need to be modified, reg_value = %02X", reg_value);
+			FTS_INFO("reg 0xCF do not need to be modified, reg_value = %02X", reg_value);
 			return 0;
 		}
 		fts_write_reg(FTS_REG_GESTURE_SUPPORT, reg_value);
@@ -438,7 +437,7 @@ int fts_fod_reg_write(u8 mask, bool enable)
 		FTS_ERROR("[GESTURE]Write fod reg failed! fod reg status: %d\n", enable);
 		return -EIO;
 	}
-	FTS_DEBUG("[GESTURE]Write fod reg success! fod reg status: %d\n", enable);
+	FTS_INFO("[GESTURE]Write fod reg success! fod reg status: %d\n", enable);
 	return 0;
 }
 
@@ -542,7 +541,6 @@ int fts_gesture_resume(struct fts_ts_data *ts_data)
 	FTS_FUNC_EXIT();
 	return 0;
 }
-
 
 int fts_gesture_init(struct fts_ts_data *ts_data)
 {

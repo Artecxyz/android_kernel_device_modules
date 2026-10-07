@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0
 obj-$(CONFIG_TOUCHSCREEN_XIAOMI_TOUCH_RODIN) += xiaomi_touch_rodin.o
-xiaomi_touch_rodin-y := xiaomi_touch_core.o xiaomi_touch_device.o xiaomi_touch_evdev.o \
+xiaomi_touch_rodin-y := xiaomi_touch_core.o xiaomi_touch_evdev.o \
 	xiaomi_touch_knock_data.o xiaomi_touch_mode.o xiaomi_touch_operations.o \
 	xiaomi_touch_proc.o xiaomi_touch_sys.o xiaomi_touch_boost.o
 

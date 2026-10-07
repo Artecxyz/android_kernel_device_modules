@@ -191,9 +191,6 @@ static int xiaomi_touch_dev_mmap(struct file *file, struct vm_area_struct *vma)
 	} else if (client_private_data->mmap_area == 3) {
 		LOG_INFO("mmap input event buf mmap");
 		temp_phy_bas = xiaomi_touch->input_event_time_line_phy_base;
-	} else if (client_private_data->mmap_area == 4) {
-		LOG_INFO("mmap report point buf mmap");
-		temp_phy_bas = get_report_point_info_phy_addr();
 	}
 	if (!temp_phy_bas) {
 		LOG_ERROR("phy bas is NULL, return!");
@@ -263,9 +260,6 @@ static long xiaomi_touch_dev_ioctl(struct file *file, unsigned int cmd, unsigned
 	case SELECT_MMAP_CMD:
 		LOG_INFO("select mmap area %lu", arg);
 		client_private_data->mmap_area = arg;
-		return 0;
-	case UPDATE_REPORT_POINT:
-		report_touch_event(client_private_data->touch_id, arg);
 		return 0;
 	case SELECT_TOUCH_ID:
 		if (client_private_data->touch_id < 0) {

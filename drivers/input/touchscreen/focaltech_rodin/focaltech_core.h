@@ -185,6 +185,7 @@ int fts_gesture_10diff_reg_write(u8 value);
 extern int fts_scp_tp_ipi_send(u32 arg0, u32 arg1, u32 arg2, u32 arg3);
 extern bool fts_scp_tp_mistouch_close;
 int fts_read_and_report_foddata(struct fts_ts_data *data);
+int fts_charger_on(struct fts_ts_data *ts_data, bool on);
 extern hardware_param_t hardware_param;
 // extern int touch_mode[DATA_MODE_45][VALUE_TYPE_SIZE];
 /*****************************************************************************
@@ -201,10 +202,6 @@ extern hardware_param_t hardware_param;
 
 struct ftxxxx_proc {
         struct proc_dir_entry *proc_entry;
-	struct proc_dir_entry *tp_lockdown_info_proc;
-	struct proc_dir_entry *tp_fw_version_proc;
-	struct proc_dir_entry *tp_selftest_proc;
-	struct proc_dir_entry *tp_data_dump_proc;
         u8 opmode;
         u8 cmd_len;
         u8 cmd[FTS_MAX_COMMMAND_LENGTH];
@@ -429,6 +426,7 @@ struct fts_ts_data {
         struct input_dev *input_dev;
 	struct class *fts_tp_class;
         struct input_dev *pen_dev;
+	u64 front_slot_reserved;
         struct fts_ts_platform_data *pdata;
         struct ts_ic_info ic_info;
         struct workqueue_struct *ts_workqueue;
@@ -442,7 +440,7 @@ struct fts_ts_data {
         spinlock_t irq_lock;
         struct mutex report_mutex;
         struct mutex bus_lock;
-        struct dev_pm_qos_request dev_pm_qos_req_irq;
+        struct pm_qos_request pm_qos_req_irq;
         unsigned long intr_jiffies;
         int irq;
         int log_level;
@@ -545,6 +543,26 @@ struct fts_ts_data {
 #endif /* TOUCH_DUMP_TIC_SUPPORT */
 #endif
 };
+
+_Static_assert(__builtin_offsetof(struct ftxxxx_proc, opmode) == 0x08, "_b582-TEST opmode@0x08");
+_Static_assert(sizeof(struct ftxxxx_proc) == 0x20, "_b582-TEST sizeof(ftxxxx_proc)==0x20");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, proc_ta)
+               - __builtin_offsetof(struct fts_ts_data, proc) == 0x20,
+               "_b582-TEST proc_ta-proc==0x20 (blob 0x1e8-0x1c8)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, proc) == 0x1c8,
+               "_b582-INTA proc@0x1c8 (blob fts_create_apk_debug_channel 0xa40c)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, proc_ta) == 0x1e8,
+               "_b582-INTA proc_ta@0x1e8 (blob fts_create_apk_debug_channel 0xa438)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pm_qos_req_irq) == 0x270,
+               "_b582-INTA pm_qos_req_irq@0x270 (blob fts_irq_handler 0x5e2c)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, log_level) == 0x2ac,
+               "_b582-INTA log_level@0x2ac (blob fts_log_level_store 0xc9ec)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pdata) == 0x38,
+               "_b582-INTA pdata@0x38 (blob fts_ts_probe 0x7778)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, ic_info) == 0x40,
+               "_b582-INTA ic_info@0x40 (blob fts_get_ic_information 0x40/0x44/0x4c)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, irq) == 0x2a8,
+               "_b582-INTA irq@0x2a8 (blob fts_ts_remove 0x8b8c free_irq)");
 
 enum GESTURE_MODE_TYPE {
 	GESTURE_DOUBLETAP,
@@ -694,6 +712,7 @@ void fts_init_hardware_param(void);
 void fts_init_xiaomi_touchfeature_v3(struct fts_ts_data *ts_data);
 int fts_htc_ic_getModeValue(common_data_t *common_data);
 int fts_htc_ic_setModeValue(common_data_t *common_data);
+u8 focal_get_ic_self_test_mode(void);
 
 /* Gesture functions */
 int fts_gesture_init(struct fts_ts_data *ts_data);
@@ -731,6 +750,7 @@ void fts_esdcheck_resume(struct fts_ts_data *ts_data);
 int fts_test_init(struct fts_ts_data *ts_data);
 int fts_test_exit(struct fts_ts_data *ts_data);
 #endif
+int fts_test_malloc_free_thr(struct fts_test *tdata, bool allocate);
 
 /* Point Report Check*/
 int fts_point_report_check_init(struct fts_ts_data *ts_data);

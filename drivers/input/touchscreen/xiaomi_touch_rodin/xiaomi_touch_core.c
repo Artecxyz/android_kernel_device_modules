@@ -898,19 +898,6 @@ static void xiaomi_unregister_power_supply_event(void)
 	power_supply_unreg_notifier(&xiaomi_touch.power_supply_notifier);
 }
 
-void nfc_to_touch_event(s8 touch_id,u8 val){
-	xiaomi_touch_driver_param_t *xiaomi_touch_driver_param = get_xiaomi_touch_driver_param(touch_id);
-	LOG_INFO("enter touch_id =%d val = %d",touch_id, val);
-	if(!xiaomi_touch_driver_param) {
-		LOG_INFO("Touch panel  id %d hasn't register, return!",touch_id);
-		return;
-	}
-	if(xiaomi_touch_driver_param->hardware_operation.set_nfc_to_touch_event)
-		xiaomi_touch_driver_param->hardware_operation.set_nfc_to_touch_event(val);
-	else
-		LOG_INFO("Non-filp models do not support this function");
-}
-
 static int xiaomi_touch_probe(struct platform_device *pdev)
 {
 	LOG_ALWAYS("xiaomi_touch ver: %s", XIAOMI_TOUCH_VERSION);

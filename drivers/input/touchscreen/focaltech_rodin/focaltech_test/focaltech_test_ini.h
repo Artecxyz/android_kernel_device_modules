@@ -27,7 +27,7 @@
 #define FTS_MAX_COMPATIBLE_TYPE                  4
 
 #define CSV_SUPPORT                              1
-#define TXT_SUPPORT                              1
+#define TXT_SUPPORT                              0
 
 /*****************************************************************************
 * enumerations, structures and unions
@@ -458,11 +458,13 @@ struct fts_test {
     int *rawshift_fre_data;
     u8 reserved_80[8];                /* 0x80..0x87 */
     int *item8_data;
-    int *node_valid_sc;               /* 0x90 */
-    int basic_thr_count;              /* 0x98 */
-    u8 reserved_9c[4];                /* 0x9c..0x9f */
+    int *buffer;
+    int buffer_length;
+    u8 reserved_9c[4];
     int *node_valid;
-    u8 reserved_a8[0x10];             /* 0xa8..0xb7 */
+    int *node_valid_sc;
+    int basic_thr_count;
+    u8 reserved_b4[4];
     char *csv_data_buffer;
     int csv_item_cnt;                 /* 0xc0 */
     int csv_item_sraw;                /* 0xc4 */
@@ -480,7 +482,7 @@ struct fts_test {
     } ic;                             /* 0xf0 */
 
     struct test_funcs *func;          /* 0x3c8 */
-    u8 reserved_3d0[8];               /* 0x3d0 */
+    struct proc_dir_entry *proc_entry;
     struct fts_test_data testdata;    /* 0x3d8 (0x808) */
     char *testresult;                 /* 0xbe0 */
     int testresult_len;               /* 0xbe8 */
@@ -499,8 +501,7 @@ struct fts_test {
     u8 reserved_1168[0x30];           /* 0x1168..0x1197 */
     int panel_differ_max;             /* 0x1198 */
     int panel_differ_min;             /* 0x119c */
-    int *buffer;
-    int buffer_length;                /* 0x11a8 */
+    u8 reserved_11a0[0xc];
     int code1;                        /* 0x11ac */
     int code2;                        /* 0x11b0 */
     int offset;                       /* 0x11b4 */
@@ -547,8 +548,12 @@ _Static_assert(__builtin_offsetof(struct fts_test, rawshift_pic_white_data) == F
 _Static_assert(__builtin_offsetof(struct fts_test, rawshift_pic_black_data) == FTS_TEST_OFF_BLACK, "black@0x12d7f4");
 _Static_assert(__builtin_offsetof(struct fts_test, rawshift_pic_differ_data) == FTS_TEST_OFF_DIFFER, "differ@0x1335b4");
 _Static_assert(sizeof(struct fts_test) == FTS_TEST_SIZE, "fts_test total 0x139378");
-_Static_assert(__builtin_offsetof(struct fts_test, node_valid_sc) == 0x90, "node_valid_sc@0x90");
-_Static_assert(__builtin_offsetof(struct fts_test, basic_thr_count) == 0x98, "basic_thr_count@0x98");
+_Static_assert(__builtin_offsetof(struct fts_test, buffer) == 0x90, "buffer@0x90 (blob main_init 0x151ec)");
+_Static_assert(__builtin_offsetof(struct fts_test, buffer_length) == 0x98, "buffer_length@0x98 (blob main_init 0x151d4)");
+_Static_assert(__builtin_offsetof(struct fts_test, node_valid) == 0xa0, "node_valid@0xa0 (blob malloc_free_thr 0x1678c)");
+_Static_assert(__builtin_offsetof(struct fts_test, node_valid_sc) == 0xa8, "node_valid_sc@0xa8 (blob malloc_free_thr 0x167a8)");
+_Static_assert(__builtin_offsetof(struct fts_test, basic_thr_count) == 0xb0, "basic_thr_count@0xb0 (blob get_basic_threshold 0x1cf44)");
+_Static_assert(__builtin_offsetof(struct fts_test, proc_entry) == 0x3d0, "proc_entry@0x3d0 (blob fts_test_init 0x16650)");
 _Static_assert(__builtin_offsetof(struct fts_test, csv_item_cnt) == 0xc0, "csv_item_cnt@0xc0");
 _Static_assert(__builtin_offsetof(struct fts_test, csv_data_buffer) == 0xb8, "csv_data_buffer@0xb8 (blob 0x1659c/0x18844)");
 _Static_assert(__builtin_offsetof(struct fts_test, csv_item_sraw) == 0xc4, "csv_item_sraw@0xc4");

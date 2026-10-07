@@ -310,69 +310,6 @@ struct kobject *goodix_get_default_kobj(void)
 	return kobj;
 }
 
-extern int g_test_stage;
-static ssize_t goodix_ts_test_stage_show(struct device *dev,
-			struct device_attribute *attr, char *buf)
-{
-	return snprintf(buf, PAGE_SIZE, "%d", g_test_stage);
-}
-
-static ssize_t goodix_ts_test_stage_store(struct device *dev,
-			struct device_attribute *attr, const char *buf, size_t count)
-{
-	if (!buf || count <= 0)
-		return -EINVAL;
-	sscanf(buf, "%d", &g_test_stage);
-	return count;
-}
-
-int goodix_inspect_run(struct goodix_ts_core *cd, const char *name);
-int goodix_diff_shift_test_start(struct goodix_ts_core *cd, int freq_index);
-int goodix_diff_shift_test_end(struct goodix_ts_core *cd, int freq_index);
-static ssize_t goodix_ts_do_inspect_store(struct device *dev,
-			struct device_attribute *attr, const char *buf, size_t count)
-{
-	struct goodix_ts_core *core_data = dev_get_drvdata(dev);
-
-	ts_info("set inspect limit name: %s", buf);
-	goodix_inspect_run(core_data, buf);
-	return count;
-}
-
-static ssize_t goodix_ts_diff_shift_start_store(struct device *dev,
-			struct device_attribute *attr, const char *buf, size_t count)
-{
-	int ret;
-	int freq_index = 255;
-	struct goodix_ts_core *core_data = dev_get_drvdata(dev);
-
-	if (!buf || count <= 0)
-		return -EINVAL;
-	sscanf(buf, "%d", &freq_index);
-
-	ret = goodix_diff_shift_test_start(core_data, freq_index);
-	if (ret)
-		return ret;
-	return count;
-}
-
-static ssize_t goodix_ts_diff_shift_end_store(struct device *dev,
-			struct device_attribute *attr, const char *buf, size_t count)
-{
-	int ret;
-	int freq_index = 255;
-	struct goodix_ts_core *core_data = dev_get_drvdata(dev);
-
-	if (!buf || count <= 0)
-		return -EINVAL;
-	sscanf(buf, "%d", &freq_index);
-
-	ret = goodix_diff_shift_test_end(core_data, freq_index);
-	if (ret)
-		return ret;
-	return count;
-}
-
 /* show driver infomation */
 static ssize_t goodix_ts_driver_info_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
@@ -1060,16 +997,6 @@ static DEVICE_ATTR(fod_enable, 0664, goodix_ts_fod_show, goodix_ts_fod_store);
 static DEVICE_ATTR(scan_freq_index, 0220, NULL, goodix_ts_scan_freq_index_store);
 #endif
 
-//for diffshift
-static DEVICE_ATTR(test_stage, 0664,
-		goodix_ts_test_stage_show, goodix_ts_test_stage_store);
-static DEVICE_ATTR(do_inspect, 0220,
-		NULL, goodix_ts_do_inspect_store);
-static DEVICE_ATTR(diff_shift_start, 0220,
-		NULL, goodix_ts_diff_shift_start_store);
-static DEVICE_ATTR(diff_shift_end, 0220,
-		NULL, goodix_ts_diff_shift_end_store);
-
 static struct attribute *sysfs_attrs[] = {
 	&dev_attr_driver_info.attr,
 	&dev_attr_chip_info.attr,
@@ -1088,10 +1015,6 @@ static struct attribute *sysfs_attrs[] = {
 	&dev_attr_scan_freq_index.attr,
 #endif
 	&dev_attr_scp_debug.attr,
-	&dev_attr_test_stage.attr,
-	&dev_attr_do_inspect.attr,
-	&dev_attr_diff_shift_start.attr,
-	&dev_attr_diff_shift_end.attr,
 	NULL,
 };
 
@@ -4475,6 +4398,7 @@ static int goodix_ts_probe(struct platform_device *pdev)
 	int ret;
 
 	ts_info("goodix_ts_probe IN THP");
+	ts_debug("TP is goodix, panel is CSOT.");
 	bus_interface = pdev->dev.platform_data;
 	if (!bus_interface) {
 		ts_err("Invalid touch device");
@@ -4485,7 +4409,7 @@ static int goodix_ts_probe(struct platform_device *pdev)
 	core_data = devm_kzalloc(&pdev->dev,
 			sizeof(struct goodix_ts_core), GFP_KERNEL);
 	if (!core_data) {
-		ts_err("Failed to allocate memory for core data");
+		ts_err("allocate core data memory failed");
 		core_module_prob_sate = CORE_MODULE_PROB_FAILED;
 		return -ENOMEM;
 	}
@@ -4611,6 +4535,9 @@ static int goodix_ts_probe(struct platform_device *pdev)
 	scp_tp_param.unknown_0c = 32;
 	scp_tp_param.unknown_14[2] = 0;
 	scp_tp_param.unknown_14[3] = 2500;
+
+	ts_info("mtk_scp_touch_init in probe");
+
 	scp_tp_init();
 
 	return 0;

@@ -72,6 +72,7 @@
 static int fts_spi_transfer(u8 *tx_buf, u8 *rx_buf, u32 len)
 {
     int ret = 0;
+    int retry = 0;
     struct spi_device *spi = fts_data->spi;
     struct spi_message msg;
     struct spi_transfer xfer = {
@@ -91,10 +92,24 @@ static int fts_spi_transfer(u8 *tx_buf, u8 *rx_buf, u32 len)
 #endif
 
     ret = spi_sync(spi, &msg);
-    if (ret) {
-        FTS_ERROR("spi_sync fail,ret:%d", ret);
-        return ret;
+    if (ret < 0) {
+        udelay(2000);
+        retry = 1;
+        ret = spi_sync(spi, &msg);
+        if (ret < 0) {
+            udelay(2000);
+            retry = 2;
+            ret = spi_sync(spi, &msg);
+            if (ret < 0) {
+                udelay(2000);
+                retry = 3;
+                FTS_ERROR("spi_sync fail, ret:%d", ret);
+            }
+        }
     }
+
+    if (retry)
+        FTS_WARNING("spi_sync retry:%d", retry);
 
     return ret;
 }
@@ -381,7 +396,6 @@ int fts_read_reg(u8 addr, u8 *value)
     return fts_read(&addr, 1, value, 1);
 }
 
-
 int fts_spi_transfer_direct(u8 *writebuf, u32 writelen, u8 *readbuf, u32 readlen)
 {
     int ret = 0;
@@ -495,4 +509,3 @@ int fts_bus_exit(struct fts_ts_data *ts_data)
     FTS_FUNC_EXIT();
     return 0;
 }
-

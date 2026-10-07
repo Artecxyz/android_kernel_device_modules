@@ -247,7 +247,6 @@ static int fts_test_get_ini_size(char *config_name)
         return -EIO;
     }
 
-
     inode = pfile->f_inode;
 
     /* reserved for linux earlier verion */
@@ -282,7 +281,6 @@ static int fts_test_read_ini_data(char *config_name, char *config_buf)
         FTS_TEST_ERROR("error occured while opening file %s.",  filepath);
         return -EIO;
     }
-
 
     inode = pfile->f_inode;
 
@@ -346,7 +344,7 @@ static int fts_test_get_ini_via_request_firmware(struct ini_data *ini, char *fwn
         FTS_TEST_INFO("firmware request(%s) success", fwname);
         ini->data = vmalloc(fw->size + 1);
         if (ini->data == NULL) {
-            FTS_TEST_ERROR("ini->data buffer vmalloc fail");
+            FTS_TEST_ERROR("ini->data buffer valloc fail");
             ret = -ENOMEM;
         } else {
             memcpy(ini->data, fw->data, fw->size);
@@ -364,7 +362,6 @@ static int fts_test_get_ini_via_request_firmware(struct ini_data *ini, char *fwn
 
     return ret;
 }
-
 
 static void str_space_remove(char *str)
 {
@@ -949,7 +946,6 @@ static int ini_init_test_incell(void)
         return ret;
     }
 
-
     ret = get_test_threshold_incell();
     if (ret < 0) {
         FTS_TEST_SAVE_ERR("get incell threshold fail\n");
@@ -1317,7 +1313,6 @@ static u32 ini_get_ic_code(char *ic_name)
     return 0;
 }
 
-
 static void ini_init_interface(struct ini_data *ini)
 {
     char str[MAX_KEYWORD_VALUE_LEN] = { 0 };
@@ -1336,7 +1331,7 @@ static void ini_init_interface(struct ini_data *ini)
     memset(str, 0, MAX_KEYWORD_VALUE_LEN);
     ini_get_string_value("Interface", "INI_VERSION", str);
     snprintf(ini->ini_ver, MAX_KEYWORD_NAME_LEN, "%s", str);
-    FTS_TEST_INFO("ic name:%s, ic code:%x, limit version: %s", ini->ic_name, ini->ic_code, ini->ini_ver);
+    FTS_TEST_INFO("ic name:%s, ic code:%x", ini->ic_name, ini->ic_code);
 
     if (tdata->func->hwtype == IC_HW_MC_SC) {
         get_value_interface("Normalize_Type", &value);
@@ -1412,7 +1407,7 @@ int fts_test_get_testparam_from_ini(char *config_name)
 
     ini->tmp = vmalloc(sizeof(struct ini_keyword) * MAX_KEYWORD_NUM);
     if (ini->tmp == NULL) {
-        FTS_TEST_ERROR("malloc memory for ini tmp fail");
+        FTS_TEST_ERROR("malloc ini tmp memory failed");
         ret = -ENOMEM;
         goto get_ini_err;
     }

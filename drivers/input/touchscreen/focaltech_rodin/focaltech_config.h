@@ -71,8 +71,6 @@
 #define _FT7130             0x71300825
 #define _FT8205             0x82050826
 
-
-
 #define _FT5426             0x54260402
 #define _FT5436             0x54360402
 #define _FT5526             0x55260402
@@ -178,7 +176,6 @@
 
 #define _FT3683G            0x56720090
 
-
 /*************************************************/
 
 /*
@@ -281,8 +278,8 @@
  * You should rename fw to "focaltech_ts_fw_tianma", and push it into
  * etc/firmware or by customers
  */
-#define FTS_MODULE_NAME                         "_tianma"
-#define FTS_MODULE2_NAME                        "_gvo"
+#define FTS_MODULE_NAME                         ""
+#define FTS_MODULE2_NAME                        ""
 #define FTS_MODULE3_NAME                        ""
 
 /*

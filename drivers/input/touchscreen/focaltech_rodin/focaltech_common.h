@@ -36,7 +36,7 @@
 /*****************************************************************************
 * Macro definitions using #define
 *****************************************************************************/
-#define FTS_DRIVER_VERSION                  "Focaltech V3.4 20211214"
+#define FTS_DRIVER_VERSION                  "Focaltech V3.4 20250724"
 
 #define BYTE_OFF_0(x)           (u8)((x) & 0xFF)
 #define BYTE_OFF_8(x)           (u8)(((x) >> 8) & 0xFF)
@@ -186,8 +186,21 @@ struct ts_ic_info {
 * DEBUG function define here
 *****************************************************************************/
 #if FTS_DEBUG_EN
-#define FTS_FUNC_ENTER() pr_info("[FTS_TS]%s: Enter\n", __func__)
-#define FTS_FUNC_EXIT() pr_info("[FTS_TS]%s: Exit(%d)\n", __func__, __LINE__)
+#define FTS_FUNC_ENTER() \
+	do { \
+		if (fts_debug_log_level >= FTS_LOG_VERBOSE) \
+			pr_info("[FTS_TS_V][%s:%d]: Enter", __func__, __LINE__); \
+	} while (0)
+#define FTS_FUNC_EXIT() \
+	do { \
+		if (fts_debug_log_level >= FTS_LOG_VERBOSE) \
+			pr_info("[FTS_TS_V][%s:%d]: Exit", __func__, __LINE__); \
+	} while (0)
+#define FTS_DEBUG(fmt, args...) \
+	do { \
+		if (fts_debug_log_level >= FTS_LOG_DEBUG) \
+			pr_info("[FTS_TS_D][%s:%d]: " fmt, __func__, __LINE__, ##args); \
+	} while (0)
 #else /* #if FTS_DEBUG_EN*/
 #define FTS_DEBUG(fmt, args...)
 #define FTS_FUNC_ENTER()
@@ -195,26 +208,32 @@ struct ts_ic_info {
 #endif
 
 extern enum FTS_LOG_LEVEL fts_debug_log_level;
-#define FTS_DEBUG(fmt, args...) {if (fts_debug_log_level > FTS_LOG_INFO) pr_info("[FTS_TS/D]%s:" fmt "\n", __func__, ##args);}
 #define FTS_INFO(fmt, args...) \
 do { \
-	struct rtc_time tm; \
-	struct timespec64 tv; \
-	unsigned long local_time; \
-	ktime_get_real_ts64(&tv); \
-	local_time = (u32)(tv.tv_sec - (sys_tz.tz_minuteswest * 60)); \
-	rtc_time64_to_tm(local_time, &tm); \
-	pr_err("[TP-Driver][%02d:%02d:%02d.%03zu] [FTS_TS/I] %s %d: " fmt, tm.tm_hour, tm.tm_min, tm.tm_sec, tv.tv_nsec/1000000, __func__, __LINE__, ##args); \
+	if (fts_debug_log_level >= FTS_LOG_INFO) \
+		pr_info("[FTS_TS_I][%s:%d]: " fmt, __func__, __LINE__, ##args); \
 } while(0)
 
 #define FTS_ERROR(fmt, args...) \
 do { \
-	struct rtc_time tm; \
-	struct timespec64 tv; \
-	unsigned long local_time; \
-	ktime_get_real_ts64(&tv); \
-	local_time = (u32)(tv.tv_sec - (sys_tz.tz_minuteswest * 60)); \
-	rtc_time64_to_tm(local_time, &tm); \
-	pr_err("[TP-Driver][%02d:%02d:%02d.%03zu] [FTS_TS/E] %s %d: " fmt, tm.tm_hour, tm.tm_min, tm.tm_sec, tv.tv_nsec/1000000, __func__, __LINE__, ##args); \
+	if (fts_debug_log_level) \
+		pr_info("[FTS_TS_E][%s:%d]: " fmt, __func__, __LINE__, ##args); \
+} while(0)
+
+#define FTS_ALWAYS(fmt, args...) \
+do { \
+	pr_info("[FTS_TS_A][%s:%d]: " fmt, __func__, __LINE__, ##args); \
+} while(0)
+
+#define FTS_WARNING(fmt, args...) \
+do { \
+	if (fts_debug_log_level >= FTS_LOG_WARNING) \
+		pr_info("[FTS_TS_W][%s:%d]: " fmt, __func__, __LINE__, ##args); \
+} while(0)
+
+#define FTS_VERBOSE(fmt, args...) \
+do { \
+	if (fts_debug_log_level >= FTS_LOG_VERBOSE) \
+		pr_info("[FTS_TS_V][%s:%d]: " fmt, __func__, __LINE__, ##args); \
 } while(0)
 #endif /* __LINUX_FOCALTECH_COMMON_H__ */

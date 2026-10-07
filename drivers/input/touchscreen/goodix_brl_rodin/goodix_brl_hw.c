@@ -412,9 +412,9 @@ static int brl_send_cmd(struct goodix_ts_core *cd,
 	struct goodix_ic_info_misc *misc = &cd->ic_info.misc;
 	struct goodix_ts_hw_ops *hw_ops = cd->hw_ops;
 
-	if (cd->is_inspecting) {
-		ts_err("doing inspect, skip cmd");
-		return -EINVAL;
+	if (scp_tp_param.param0 == 3) {
+		ts_err("[scp-tp]: SCP working, skip cmd(0x%x)", cmd->cmd);
+		return 0;
 	}
 
 	if (misc->cmd_addr == 0x0000) {
@@ -1519,6 +1519,21 @@ static int goodix_touch_handler(struct goodix_ts_core *cd,
 	return 0;
 }
 
+static int get_debug_data_size(struct goodix_ts_core *cd)
+{
+	int size = 2;
+
+	if (goodix_core_data)
+		size = goodix_core_data->ic_info.parm.drv_num *
+			goodix_core_data->ic_info.parm.sen_num * 2;
+
+	if (cd->debug_data_size < (size | 1))
+		cd->debug_data_size = size + 0xb2;
+
+	ts_verbose("debug_data_size:%d", cd->debug_data_size);
+	return cd->debug_data_size;
+}
+
 static int brl_event_handler(struct goodix_ts_core *cd,
 			struct goodix_ts_event *ts_event)
 {
@@ -1544,16 +1559,8 @@ static int brl_event_handler(struct goodix_ts_core *cd,
 #ifdef GOODIX_DEBUG_SPI
 		TOUCH_TRACE_FRAME_CNT_BEGIN(frame_cnt, frame_cnt - 1);
 #endif
-#ifdef TOUCH_DUMP_TIC_SUPPORT
-		tp_frame->dump_type = cd->dump_type;
-		if (cd->dump_type == DUMP_ON) {
-			ret = hw_ops->read(cd, misc->frame_data_addr, tp_frame->thp_frame, GOODIX_THP_FRAME_DUMP_SIZE);
-		} else {
-			ret = hw_ops->read(cd, misc->frame_data_addr, tp_frame->thp_frame, GOODIX_THP_FRAME_SIZE);
-		}
-#else
-		ret = hw_ops->read(cd, misc->frame_data_addr, tp_frame->thp_frame, GOODIX_THP_FRAME_SIZE);
-#endif /* TOUCH_DUMP_TIC_SUPPORT */
+		ret = hw_ops->read(cd, misc->frame_data_addr, tp_frame->thp_frame,
+				GOODIX_THP_FRAME_SIZE);
 		if (ret) {
 			ts_err("failed get frame data");
 #ifdef GOODIX_DEBUG_SPI
@@ -1563,7 +1570,7 @@ static int brl_event_handler(struct goodix_ts_core *cd,
 		}
 		frame_ptr = (u8 *)&tp_frame->thp_frame;
 		event_status = frame_ptr[0];
-		// ts_info("frame_head %*ph", IQR_FRAME_HEAD_LEN, frame_ptr);
+		ts_verbose("frame_head %*ph", IQR_FRAME_HEAD_LEN, frame_ptr);
 
 		if (event_status & GOODIX_FRAME_EVENT) {
 			if (cd->sync_mode == SYNC)
@@ -1573,6 +1580,21 @@ static int brl_event_handler(struct goodix_ts_core *cd,
 			ts_event->event_type = EVENT_FRAME;
 			tp_frame->frame_cnt = frame_cnt;
 			tp_frame->fod_pressed = cd->fod_finger;
+			tp_frame->dump_type = cd->dump_type;
+#ifdef TOUCH_DUMP_TIC_SUPPORT
+			if (cd->dump_type == DUMP_ON) {
+				ret = hw_ops->read(cd, misc->frame_data_addr,
+						tp_frame->thp_frame,
+						get_debug_data_size(cd));
+				if (ret) {
+					ts_err("failed get frame data");
+#ifdef GOODIX_DEBUG_SPI
+					TOUCH_TRACE_FRAME_CNT_END();
+#endif
+					return -EINVAL;
+				}
+			}
+#endif /* TOUCH_DUMP_TIC_SUPPORT */
 			notify_raw_data_update_common(TOUCH_ID);
 			rtc_time64_to_tm(ts.tv_sec, &tm);
 			frame_cnt++;
@@ -1608,7 +1630,7 @@ static int brl_event_handler(struct goodix_ts_core *cd,
 
 	large_touch_status = pre_buf[2];
 	event_status = pre_buf[0];
-	ts_debug("touch_head %*ph", IRQ_EVENT_HEAD_LEN, pre_buf);
+	ts_verbose("touch_head %*ph", IRQ_EVENT_HEAD_LEN, pre_buf);
 
 #ifdef TOUCH_FOD_SUPPORT
 	if (event_status & GOODIX_POWERON_FOD_EVENT) {

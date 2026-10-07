@@ -35,14 +35,12 @@
 #include "focaltech_core.h"
 #include "focaltech_flash.h"
 
-
-
 /*****************************************************************************
 * Private constant and macro definitions using #define
 *****************************************************************************/
 #define FTS_FW_REQUEST_SUPPORT                      1
 /* Example: focaltech_ts_fw_tianma.bin */
-#define FTS_FW_NAME_PREX_WITH_REQUEST               "focaltech_ts_fw"
+#define FTS_FW_NAME_PREX_WITH_REQUEST               "focaltech_ts_fw_rodin"
 
 /*****************************************************************************
 * Global variable or extern global variabls/functions
@@ -207,7 +205,7 @@ static int fts_fwupg_reset_to_romboot(struct fts_upgrade *upg)
     return 0;
 }
 
-static u16 fts_crc16_calc_host(u8 *pbuf, u32 length)
+static noinline u16 fts_crc16_calc_host(u8 *pbuf, u32 length)
 {
     u16 ecc = 0;
     u32 i = 0;
@@ -1034,7 +1032,6 @@ int fts_flash_read_buf(u32 saddr, u8 *buf, u32 len)
     packet_len = FTS_FLASH_PACKET_LENGTH;
     FTS_INFO("read packet_number:%d, remainder:%d", packet_number, remainder);
 
-
     for (i = 0; i < packet_number; i++) {
         offset = i * FTS_FLASH_PACKET_LENGTH;
         addr = saddr + offset;
@@ -1158,7 +1155,6 @@ static int fts_read_file_default(char *file_name, u8 **file_buf)
         FTS_ERROR("open %s file fail", file_path);
         return -ENOENT;
     }
-
 
     inode = filp->f_inode;
 
@@ -1294,7 +1290,9 @@ int fts_upgrade_bin(char *fw_name, bool force)
     }
 
     if (ret < 0) {
-        FTS_ERROR("upgrade fw bin failed");
+        FTS_ERROR("failed do fw update");
+        xiaomi_touch_mievent_report_str_common(TOUCH_EVENT_FWLOAD_ERR, 0,
+                                               "TpFirmwareLoadFail", "focal");
         fts_fwupg_reset_in_boot();
         goto err_bin;
     }
@@ -1500,7 +1498,6 @@ static int fts_lic_upgrade(struct fts_upgrade *upg)
     return ret;
 }
 #endif /* FTS_AUTO_LIC_UPGRADE_EN */
-
 
 static int fts_param_get_ver_in_tp(u8 *ver)
 {
@@ -1952,11 +1949,11 @@ static int fts_get_fw_file_via_request_firmware(struct fts_upgrade *upg)
         return -EINVAL;
     }
 
-    snprintf(fwname, FILE_NAME_LENGTH, "%s.bin", FTS_FW_NAME_PREX_WITH_REQUEST);
-
+    snprintf(fwname, FILE_NAME_LENGTH, "%s%s.bin", FTS_FW_NAME_PREX_WITH_REQUEST, upg->module_info->vendor_name);
+    FTS_INFO("Fwname is %s.", fwname);
     ret = request_firmware(&fw, fwname, upg->ts_data->dev);
     if (ret == 0) {
-        FTS_INFO("firmware(%s) request successfully", fwname);
+        FTS_INFO("firmware2(%s) request successfully", fwname);
         tmpbuf = vmalloc(fw->size);
         if (tmpbuf == NULL) {
             FTS_ERROR("fw buffer vmalloc fail");
@@ -1968,7 +1965,7 @@ static int fts_get_fw_file_via_request_firmware(struct fts_upgrade *upg)
             upg->fw_from_request = 1;
         }
     } else {
-        FTS_ERROR("[DIS-TF-TOUCH] Fail to request %s, ret = %d\n", fwname, ret);
+        FTS_INFO("firmware2(%s) request fail,ret=%d", fwname, ret);
     }
 
     if (fw != NULL) {
@@ -2086,7 +2083,9 @@ static void fts_fwupg_work(struct work_struct *work)
     /* get fw */
     ret = fts_fwupg_get_fw_file(upg);
     if (ret < 0) {
-        FTS_ERROR("[DIS-TF-TOUCH] get file fail, can't upgrade");
+        FTS_ERROR("get file fail, can't upgrade");
+        xiaomi_touch_mievent_report_str_common(TOUCH_EVENT_FWLOAD_ERR, 0,
+                                               "TpFirmwareLoadFail", "focal");
     } else {
         /* ic init if have */
         fts_fwupg_init_ic_detail(upg);
@@ -2098,8 +2097,6 @@ static void fts_fwupg_work(struct work_struct *work)
     fts_irq_enable();
     upg->ts_data->fw_loading = 0;
 
-    /*init hardware_param/hardware_operation for right data*/
-    fts_init_xiaomi_touchfeature_v3(fts_data);
     /*open report_switch*/
     fts_enable_touch_raw(1);
 }
@@ -2128,7 +2125,7 @@ int fts_fwupg_init(struct fts_ts_data *ts_data)
 
     fwupgrade = kzalloc(sizeof(*fwupgrade), GFP_KERNEL);
     if (NULL == fwupgrade) {
-        FTS_ERROR("malloc memory for upgrade fail");
+        FTS_ERROR("malloc fwupgrade memory failed");
         return -ENOMEM;
     }
 

@@ -711,7 +711,7 @@ int fts_test_malloc_free_thr(struct fts_test *tdata, bool allocate);
 } while(0)
 
 #define CSV_SUPPORT             1
-#define TXT_SUPPORT             1
+#define TXT_SUPPORT             0
 
 #define FTS_TEST_DBG(fmt, args...) pr_info("[FTS_TS][TEST]%s:" fmt "\n",  __func__, ##args)
 #define FTS_TEST_FUNC_ENTER() pr_info("[FTS_TS][TEST]%s: Enter\n", __func__)
@@ -720,16 +720,17 @@ int fts_test_malloc_free_thr(struct fts_test *tdata, bool allocate);
 #define FTS_TEST_ERROR(fmt, args...) pr_err("[FTS_TS/E][TEST]%s:"fmt"\n", __func__, ##args)
 
 #define FTS_TEST_SAVE_INFO(fmt, args...) do { \
-    if (fts_ftest->testresult) { \
+    if (fts_ftest && fts_ftest->testresult) { \
         fts_ftest->testresult_len += snprintf( \
         fts_ftest->testresult + fts_ftest->testresult_len, \
         TXT_BUFFER_LEN, \
         fmt, ##args);\
     } \
+    pr_info("[FTS_TS/I][TEST]%s:"fmt"\n", __func__, ##args);\
 } while (0)
 
 #define FTS_TEST_SAVE_ERR(fmt, args...)  do { \
-    if (fts_ftest->testresult && (fts_ftest->testresult_len < TXT_BUFFER_LEN)) { \
+    if (fts_ftest && fts_ftest->testresult && (fts_ftest->testresult_len < TXT_BUFFER_LEN)) { \
         fts_ftest->testresult_len += snprintf( \
         fts_ftest->testresult + fts_ftest->testresult_len, \
         TXT_BUFFER_LEN, \
