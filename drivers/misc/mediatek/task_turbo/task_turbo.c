@@ -980,7 +980,7 @@ static void probe_android_rvh_rtmutex_prepare_setprio(void *ignore, struct task_
 				rq = __task_rq_lock(p, &rf);
 				update_rq_clock(rq);
 
-				queued = task_on_rq_queued(p);
+				queued = mtk_task_migratable(p);
 				running = task_current(rq, p);
 				if (queued)
 					deactivate_task(rq, p,

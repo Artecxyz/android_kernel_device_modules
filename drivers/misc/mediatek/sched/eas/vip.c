@@ -266,6 +266,8 @@ struct task_struct *next_vip_runnable_in_cpu(struct rq *rq, int type)
 			continue;
 
 		p = vts_to_ts(tmp_vts);
+		if (!mtk_task_migratable(p))
+			continue;
 		/* we should pull runnable here, so don't pull curr*/
 		if (!rq->curr || p->pid != rq->curr->pid)
 			return p;
@@ -1319,7 +1321,7 @@ void vip_push_runnable(struct rq *src_rq)
 
 	if ((task_rq(task_to_pushed) != src_rq) ||
 		(cpu_rq(task_cpu(task_to_pushed))->curr->pid == task_to_pushed->pid) ||
-		(!task_on_rq_queued(task_to_pushed)))
+		(!mtk_task_migratable(task_to_pushed)))
 		goto unlock;
 
 	/* de-queue from curr rq */

@@ -12,6 +12,11 @@
 	BUILD_BUG_ON(sizeof(mstruct) > (sizeof(u64) *		\
 		ARRAY_SIZE(((kstruct *)0)->android_vendor_data1)))
 
+static inline bool mtk_task_migratable(const struct task_struct *p)
+{
+	return READ_ONCE(p->on_rq) == TASK_ON_RQ_QUEUED && !p->se.sched_delayed;
+}
+
 #define GEAR_HINT_UNSET -1
 #define MTK_TASK_GROUP_FLAG 1
 #define MTK_TASK_FLAG 9
