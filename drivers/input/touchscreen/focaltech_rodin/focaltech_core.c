@@ -1981,10 +1981,7 @@ static int fts_pinctrl_select_spimode(struct fts_ts_data *ts)
 static int fts_power_source_ctrl(struct fts_ts_data *ts_data, int enable)
 {
 	int ret = 0;
-	if (IS_ERR_OR_NULL(ts_data->avdd)) {
-		FTS_ERROR("avdd is invalid");
-		return -EINVAL;
-	}
+
 	FTS_FUNC_ENTER();
 	if (enable) {
 		if (ts_data->power_disabled) {
@@ -2004,11 +2001,23 @@ static int fts_power_source_ctrl(struct fts_ts_data *ts_data, int enable)
 				if (ret)
 					FTS_ERROR("enable avdd regulator failed,ret=%d", ret);
 			}
+			if (gpio_is_valid(ts_data->pdata->avdd_gpio)) {
+				struct gpio_desc *avdd_desc =
+					gpio_to_desc(ts_data->pdata->avdd_gpio);
+
+				if (avdd_desc) {
+					ret = gpiod_direction_output_raw(avdd_desc, 1);
+					if (ret)
+						FTS_ERROR("enable avdd gpio failed,ret=%d", ret);
+				}
+			}
+			FTS_INFO("successs to enable avdd");
 			if (!IS_ERR_OR_NULL(ts_data->iovdd)) {
 				ret = regulator_enable(ts_data->iovdd);
 				if (ret)
 					FTS_ERROR("enable iovdd regulator failed,ret=%d", ret);
 			}
+			FTS_INFO("successs to enable iovdd");
 			if (!IS_ERR_OR_NULL(ts_data->iovdd_source)) {
 				ret = regulator_enable(ts_data->iovdd_source);
 				if (ret)
@@ -2019,7 +2028,6 @@ static int fts_power_source_ctrl(struct fts_ts_data *ts_data, int enable)
 				if (ret)
 					FTS_ERROR("enable avdd_source regulator failed,ret=%d", ret);
 			}
-			FTS_INFO("successs to enable avdd && iovdd\n");
 			ts_data->power_disabled = false;
 		}
 	} else {
@@ -2030,6 +2038,13 @@ static int fts_power_source_ctrl(struct fts_ts_data *ts_data, int enable)
 			msleep(20);
 			gpio_direction_output(ts_data->pdata->reset_gpio, 0);
 			msleep(1);
+			if (gpio_is_valid(ts_data->pdata->avdd_gpio)) {
+				struct gpio_desc *avdd_desc =
+					gpio_to_desc(ts_data->pdata->avdd_gpio);
+
+				if (avdd_desc)
+					gpiod_direction_output_raw(avdd_desc, 0);
+			}
 			if (!IS_ERR_OR_NULL(ts_data->avdd)) {
 				ret = regulator_disable(ts_data->avdd);
 				if (ret)
@@ -2372,6 +2387,12 @@ static int fts_parse_dt(struct device *dev, struct fts_ts_platform_data *pdata)
     } else
         pdata->avdd_source_reg_name = name;
 
+    pdata->avdd_gpio = of_get_named_gpio(np, "focaltech,avdd-gpio", 0);
+    if (gpio_is_valid(pdata->avdd_gpio))
+        FTS_INFO("get avdd-gpio[%d] from dt", pdata->avdd_gpio);
+    else
+        FTS_ERROR("can't find avdd-gpio, use other power supply");
+
     ret = of_property_read_string(np, "focaltech,iovdd-name", &name);
     if (ret < 0) {
         FTS_ERROR("focaltech,iovdd-name undefined");
@@ -2381,8 +2402,8 @@ static int fts_parse_dt(struct device *dev, struct fts_ts_platform_data *pdata)
 
     ret = of_property_read_string(np, "focaltech,avdd-name", &name);
     if (ret < 0) {
-        FTS_ERROR("focaltech,avdd-name undefined");
-        pdata->avdd_reg_name = NULL;
+        FTS_INFO("focaltech,avdd-name undefined, fallback to dummy avdd regulator");
+        pdata->avdd_reg_name = "avdd";
     } else
         pdata->avdd_reg_name = name;
 
@@ -5063,7 +5084,7 @@ static const struct spi_device_id fts_ts_id[] = {
     {},
 };
 static const struct of_device_id fts_dt_match[] = {
-    {.compatible = "focaltech,fts", },
+    {.compatible = "xiaomi,touch-spi", },
     {},
 };
 MODULE_DEVICE_TABLE(of, fts_dt_match);
@@ -5083,13 +5104,35 @@ static struct spi_driver fts_ts_driver = {
     .id_table = fts_ts_id,
 };
 
-#define PANEL_ID_DET1 (344+139)
-#define PANEL_ID_DET2 (344+140)
+#define PANEL_ID_DET1 639
+#define PANEL_ID_DET2 640
 
 static int __init fts_ts_init(void)
 {
 	int ret = 0;
+	int gpio_det1 = 1;
+
 	FTS_FUNC_ENTER();
+	ret = gpio_request(PANEL_ID_DET2, "fts-det1");
+	if (!ret) {
+		ret = gpio_direction_input(PANEL_ID_DET2);
+		if (!ret) {
+			gpio_det1 = gpio_get_value(PANEL_ID_DET2);
+		} else {
+			FTS_ERROR("det1 direction_input failed:%d, fail-open", ret);
+			ret = 0;
+		}
+	} else {
+		FTS_ERROR("det1 request failed:%d, fail-open", ret);
+		ret = 0;
+	}
+	FTS_INFO("gpio_det1 = %d", gpio_det1);
+	if (gpio_det1 != 1) {
+		FTS_INFO("TP is not focal!");
+		FTS_FUNC_EXIT();
+		return 0;
+	}
+	FTS_DEBUG("TP is focaltech, panel is TIMMA.");
 	ret = spi_register_driver(&fts_ts_driver);
 	if (ret != 0)
 		FTS_ERROR("Focaltech touch screen driver init failed!");
