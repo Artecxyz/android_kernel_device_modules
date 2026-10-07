@@ -232,12 +232,34 @@ static void goodix_pdev_release(struct device *dev)
 	kfree(goodix_pdev);
 }
 
+#define PANEL_ID_DET1 639
+
 static int goodix_spi_probe(struct spi_device *spi)
 {
 	int ret = 0;
 	struct device_node *dp = spi->dev.of_node;
 
 	ts_info("goodix spi probe in");
+
+	ret = gpio_request(PANEL_ID_DET1, "goodix-det1");
+	if (!ret) {
+		ret = gpio_direction_input(PANEL_ID_DET1);
+		if (!ret) {
+			int gpio_det1 = gpio_get_value(PANEL_ID_DET1);
+
+			ts_info("gpio_det1 = %d", gpio_det1);
+			if (gpio_det1 != 1) {
+				ts_info("TP is not goodix!");
+				return -ENODEV;
+			}
+		} else {
+			ts_err("gpio%d direction_input failed:%d, fail-open",
+				PANEL_ID_DET1, ret);
+		}
+	} else {
+		ts_err("gpio%d request failed:%d, fail-open", PANEL_ID_DET1, ret);
+	}
+	ret = 0;
 #ifdef TOUCH_TRUSTED_SUPPORT
 	goodix_set_spi_device(spi);
 #endif // TOUCH_TRUSTED_SUPPORT

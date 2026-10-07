@@ -501,6 +501,8 @@ struct fts_ts_data {
         struct pinctrl_state *pins_suspend;
         struct pinctrl_state *pins_release;
 	struct pinctrl_state *pinctrl_state_spimode;
+	struct pinctrl_state *pinctrl_state_cs_spimode;
+	struct pinctrl_state *pinctrl_state_cs_gpiomode;
 	struct pinctrl_state *pinctrl_touch_mode_ap;
 	struct pinctrl_state *pinctrl_touch_mode_scp;
 	int dump_type;

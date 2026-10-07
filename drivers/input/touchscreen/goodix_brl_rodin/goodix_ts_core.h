@@ -679,6 +679,7 @@ struct goodix_ts_core {
 	struct pinctrl *pinctrl;
 	struct pinctrl_state *pin_sta_active;
 	struct pinctrl_state *pin_sta_suspend;
+	struct pinctrl_state *pin_sta_spi_mode;
 	struct pinctrl_state *pin_sta_touch_mode_ap;
 	struct pinctrl_state *pin_sta_touch_mode_scp;
 	struct pinctrl_state *pin_sta_boot;
