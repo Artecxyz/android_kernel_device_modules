@@ -382,18 +382,15 @@ void fts_gesture_recovery(struct fts_ts_data *ts_data)
 {
     if (ts_data->gesture_support && ts_data->suspended) {
         FTS_DEBUG("gesture recovery...");
-        // fts_write_reg(0xD1, 0xFF);
-        // fts_write_reg(0xD2, 0xFF);
-        // fts_write_reg(0xD5, 0xFF);
-        // fts_write_reg(0xD6, 0xFF);
-        // fts_write_reg(0xD7, 0xFF);
-        // fts_write_reg(0xD8, 0xFF);
-        fts_write_reg(FTS_GESTURE_CTRL, ts_data->gesture_cmd);
+        fts_write_reg(0xD1, 0xFF);
+        fts_write_reg(0xD2, 0xFF);
+        fts_write_reg(0xD5, 0xFF);
+        fts_write_reg(0xD6, 0xFF);
+        fts_write_reg(0xD7, 0xFF);
+        fts_write_reg(0xD8, 0xFF);
         fts_write_reg(FTS_REG_GESTURE_EN, ENABLE);
 #ifdef FTS_TOUCHSCREEN_FOD
-        if (ts_data->fod_status != -1 && ts_data->fod_status != 0) {
-            fts_fod_reg_write(FTS_REG_GESTURE_DOUBLETAP_ON, true);
-        }
+        fts_fod_reg_write(FTS_REG_GESTURE_DOUBLETAP_ON, true);
 #endif
     }
 }

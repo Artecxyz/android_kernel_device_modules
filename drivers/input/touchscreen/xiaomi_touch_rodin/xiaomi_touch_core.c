@@ -396,9 +396,10 @@ int register_touch_panel_common(struct device *dev, s8 touch_id, hardware_param_
 	xiaomi_touch_data->raw_data_size = hardware_param->raw_data_page_size * PAGE_SIZE;
 	xiaomi_touch_data->raw_data_buf_size = hardware_param->raw_data_buf_size;
 
+	atomic_set(&xiaomi_touch_data->temp_detect_ready, 1);
+
 	/* alloc mmap memory */
 	xiaomi_touch_data->frame_data_mmap_phy_base = 0;
-	xiaomi_touch_data->disp_nb.priority = 1;
 	alloc_size = xiaomi_touch_data->frame_data_size * xiaomi_touch_data->frame_data_buf_size;
 	LOG_DEBUG("alloc size = %d, frame data size %d, frame data page size %d, frame data buf size %d",
 		alloc_size, xiaomi_touch_data->frame_data_size,
@@ -475,7 +476,6 @@ int register_touch_panel_common(struct device *dev, s8 touch_id, hardware_param_
 	/* create a thread for temp detect */
 	if (hardware_operation && hardware_operation->set_thermal_temp) {
 		/* The temperature detection function is enabled by default when machine startup */
-		atomic_set(&xiaomi_touch_data->temp_detect_ready, 1);
 		if (xiaomi_touch_temp_thread == NULL) {
 			LOG_INFO("startup temperature detect thread");
 			xiaomi_touch_temp_thread = kthread_create(xiaomi_touch_temp_thread_func, NULL, "xiaomi_touch_temp_thread");

@@ -2305,15 +2305,6 @@ static void goodix_ts_release_connects(struct goodix_ts_core *core_data)
 	input_mt_sync_frame(input_dev);
 	input_sync(input_dev);
 
-	if (goodix_core_data->fingerprint_authstate == 0) {
-		update_fod_press_status_common(0);
-		ts_debug("fingerprint_authstate: %d update_fod_press_status_common \n",
-			goodix_core_data->fingerprint_authstate);
-	} else {
-		ts_info("fingerprint_authstate: %d means wrong fingerprint, skip\n",
-			goodix_core_data->fingerprint_authstate);
-	}
-
 	mutex_unlock(&input_dev->mutex);
 }
 
@@ -2332,11 +2323,9 @@ static void goodix_cmd_fifo_get(u64 address, u8 *buf)
 	read_buff = (u8*)kzalloc(node_data_size, GFP_KERNEL);
 
 	if (!read_buff) {
-		ts_err("fail memory");
 		return;
 	}
 	if (!buf) {
-		ts_err("fail memory");
 		goto end;
 	}
 	ret = hw_ops->read(goodix_core_data, misc->frame_data_addr,
@@ -2458,11 +2447,6 @@ static int goodix_htc_ic_setModeValue(common_data_t *common_data)
 		return 0;
 	}
 
-	if (atomic_read(&goodix_core_data->suspended)) {
-		ts_info("tp is suspend, skip setModeValue :mode = %d, addr = 0x%x", common_data->mode, addr);
-		return 0;
-	}
-
 	ret = goodix_core_data->hw_ops->write(goodix_core_data, addr, data_buf, data_len);
 	if (ret < 0) {
 		ts_err("failed write addr(%x) data 0x%*ph", addr,
@@ -2486,10 +2470,6 @@ static int goodix_htc_ic_getModeValue(common_data_t *common_data)
 	if (data_len > sizeof(s32) * (CMD_DATA_BUF_SIZE - 1)) {
 		ts_err("data length is over the limit");
 		return -EFAULT;
-	}
-	if (atomic_read(&goodix_core_data->suspended)) {
-		ts_info("tp is suspend, skip getModeValue: addr = 0x%x, data length = %d", addr, data_len);
-		return 0;
 	}
 
 	ret = goodix_core_data->hw_ops->read(goodix_core_data, addr, data_buf, data_len);
@@ -2620,14 +2600,7 @@ out:
 			input_report_abs(input_dev, ABS_MT_WIDTH_MAJOR, 0);
 			input_report_abs(input_dev, ABS_MT_WIDTH_MINOR, 0);
 			input_sync(input_dev);
-			if (goodix_core_data->fingerprint_authstate == 0) {
-				update_fod_press_status_common(0);
-				ts_debug("fingerprint_authstate: %d update_fod_press_status_common \n",
-					goodix_core_data->fingerprint_authstate);
-			} else {
-				ts_info("fingerprint_authstate: %d means wrong fingerprint, skip\n",
-					goodix_core_data->fingerprint_authstate);
-			}
+			update_fod_press_status_common(0);
 			ts_info("ts fod up for suspend");
 			mutex_unlock(&input_dev->mutex);
 		}
@@ -2644,6 +2617,8 @@ out:
 			ret = scp_tp_switch(1);
 			if (ret)
 				ts_err("scp_tp_switch fail, ret=%d", ret);
+			if (scp_tp_param.param0 <= 1)
+				ts_err("scp_tp_switch fail, scptp_cur_state=%d\n", scp_tp_param.param0);
 		}
 	}
 
@@ -3309,12 +3284,7 @@ static int goodix_fw_version_info_read(char *buf)
 
 static int goodix_get_limit_csv_version(char *buf)
 {
-
-	int ret = 0;
-
-	ret = get_limit_csv_file_version(goodix_core_data, buf);
-	if (ret)
-		ts_info("get_limit_csv_file_version failed");
+	get_limit_csv_file_version(goodix_core_data, buf);
 	return 0;
 }
 
@@ -3392,14 +3362,15 @@ static int goodix_short_open_test(struct goodix_ts_core *cd)
 
 static int goodix_ic_self_test(char *type, int *result)
 {
-	struct goodix_fw_version chip_ver;
+	struct goodix_fw_version chip_ver = {0};
 	struct goodix_ts_hw_ops *hw_ops;
 	int retval = 0;
 
-	if (!goodix_core_data)
-		return GTP_RESULT_INVALID;
-	else
-		hw_ops = goodix_core_data->hw_ops;
+	if (!goodix_core_data) {
+		*result = GTP_RESULT_INVALID;
+		return 0;
+	}
+	hw_ops = goodix_core_data->hw_ops;
 
 	ic_self_test_flag = true;
 	ts_debug("enter ic_self_test_flag %d", ic_self_test_flag);
@@ -3453,7 +3424,6 @@ int goodix_ts_get_lockdown_info(struct goodix_ts_core *cd)
 static void  goodix_xiaomi_touch_fod_test(int value)
 {
 	struct input_dev *input_dev = goodix_core_data->input_dev;
-	ts_info("fod_test enter, value = %d", value);
 	if (value) {
 		input_report_key(input_dev, BTN_INFO, 1);
 		update_fod_press_status_common(1);
@@ -3787,13 +3757,6 @@ static void goodix_set_cur_value(int mode, int *value)
 	bool flag = false;
 
 	ts_info("mode:%d, value:%d", gtp_mode, gtp_value);
-#ifdef CONFIG_TOUCH_FACTORY_BUILD
-	ts_debug("cmd_flag:%d", cmd_flag);
-	if (!cmd_flag && (gtp_mode == THP_LOCK_SCAN_MODE || gtp_mode == THP_IDLE_BASALINE_UPDATE)) {
-		ts_err("tp self test in progress, reject mode:%d", gtp_mode);
-		return;
-	}
-#endif
 
 	if (!goodix_core_data || goodix_core_data->init_stage != CORE_INIT_STAGE2) {
 		ts_err("initialization not completed, return");
@@ -3820,21 +3783,14 @@ static void goodix_set_cur_value(int mode, int *value)
 		ts_err("invalid mode value");
 		return;
 	}
-	if (atomic_read(&goodix_core_data->suspended)) {
-		ts_info("tp is suspend, skip set_cur_value :mode:%d, value:%d", gtp_mode, gtp_value);
-		return;
-	}
-	ts_info("mode:%d, value:%d", gtp_mode, gtp_value);
 	switch(gtp_mode) {
-		case Touch_Is_In_Input_Method:
-			//goodix_send_camera_report_rate(gtp_value);
-			break;
-		case TOUCH_FINGERPRINT_AUTHSTATE:
-			goodix_core_data->fingerprint_authstate = !!gtp_value;
-			break;
 		case TOUCH_CLOUD_MODE_WATER_PROOF:
 			goodix_core_data->need_update_cfg = 1;
 			goodix_core_data->cfg_cloud_state = !!gtp_value;
+			break;
+		case TOUCH_CLOUD_MODE_CLOSE_SCP_TP_MISTOUCH:
+			ts_info("%s SCP_TP_MISTOUCH", gtp_value ? "close" : "open");
+			goodix_scp_tp_mistouch_close = (gtp_value == 0);
 			break;
 		case Touch_Boost_EN: {
 			int boost_out = -1;
@@ -3849,12 +3805,6 @@ static void goodix_set_cur_value(int mode, int *value)
 			break;
 		case Touch_Super_Report:
 			brl_switch_report_rate(goodix_core_data, !!gtp_value);
-			break;
-		case Touch_Idle_Scan_Rate:
-		//not to do, to thp
-			break;
-		case Touch_Move_Jitter:
-		//not to do, to thp
 			break;
 		case THP_LOCK_SCAN_MODE:
 			ts_info("THP enable doze mode [%d]", gtp_value);
@@ -3896,7 +3846,6 @@ static void goodix_set_cur_value(int mode, int *value)
 			}
 			break;
 #endif //TOUCH_DUMP_TIC_SUPPORT
-			break;
 		case THP_IDLE_THD:
 			goodix_htc_set_idle_threshold(gtp_value);
 			break;
@@ -3918,83 +3867,35 @@ static void goodix_set_cur_value(int mode, int *value)
 		case THP_IC_GESTRUE_FEEDBACK:
 			goodix_htc_set_gesture_feedback(gtp_value);
 			break;
-		case THP_HAL_IDLE_RATE:
-			if (gtp_value == 240) {
-				value[0] = 1;
-				value[1] = 4167;
-				value[2] = 50;
-				goodix_htc_enter_idle(&value[0]);
-			} else {
-				ts_info("not set to ic");
-			}
-			break;
-		case THP_REF_HOPPING_SET:
-			goodix_htc_ref_hopping_set(value);
-			break;
-		case THP_HAL_DISPLAY_FPS:
-			if (gtp_value <= 125) {
-				gtp_value = 120;
-			} else if (gtp_value <= 149) {
-				gtp_value = 144;
-			} else if (gtp_value <= 170) {
-				gtp_value = 165;
-			} else {
-				gtp_value = 120;
-			}
-			if (gtp_value != goodix_core_data->fps_value) {
-				ts_info("fps %d change to %d ",goodix_core_data->fps_value, gtp_value);
-				goodix_core_data->fps_value = gtp_value;
-				goodix_htc_set_display_fps(gtp_value);
-			}
-			break;
 		default:
-			ts_err("not support mode, mode(%d)!", gtp_mode);
+			ts_warn("not support mode!");
 			break;
 	}
 }
 
 static u8 goodix_panel_color_read(void)
 {
-	u8 info = 0;
-	if (!goodix_core_data) {
-		ts_err("core data is null");
+	if (!goodix_core_data)
 		return 0;
-	}
-
-	info = goodix_core_data->lockdown_info[2];
-	ts_info("read info is %c", info);
-	return info;
+	return goodix_core_data->lockdown_info[2];
 }
 
 static u8 goodix_panel_vendor_read(void)
 {
-	u8 info = 0;
-	if (!goodix_core_data) {
-		ts_err("core data is null");
+	if (!goodix_core_data)
 		return 0;
-	}
-
-	info = goodix_core_data->lockdown_info[0];
-	ts_info("read info is %c", info);
-	return info;
+	return goodix_core_data->lockdown_info[0];
 }
 
 static u8 goodix_panel_display_read(void)
 {
-	u8 info = 0;
-	if (!goodix_core_data) {
-		ts_err("core data is null");
+	if (!goodix_core_data)
 		return 0;
-	}
-
-	info = goodix_core_data->lockdown_info[1];
-	ts_info("read info is %c", info);
-	return info;
+	return goodix_core_data->lockdown_info[1];
 }
 
 static char goodix_touch_vendor_read(void)
 {
-	ts_info("retrun info is %c", '2');
 	return '2';
 }
 
@@ -4208,7 +4109,6 @@ static int goodix_start_later_init(struct goodix_ts_core *ts_core)
 		update_flag |= UPDATE_MODE_FORCE;
 		goto upgrade;
 	}
-	ts_err("get version info!!!!!!");
 	/* get ts lockdown info */
 	goodix_ts_get_lockdown_info(cd);
 	goodix_match_panel(cd);
@@ -4573,7 +4473,6 @@ static void goodix_ts_remove(struct platform_device *pdev)
 	struct goodix_ts_esd *ts_esd = &core_data->ts_esd;
 
 	scp_tp_exit();
-	goodix_ts_unregister_notifier(&core_data->ts_notifier);
 	xiaomi_unregister_panel_notifier_common(core_data->bus->dev, TOUCH_ID);
 	unregister_touch_panel_common(TOUCH_ID);
 	goodix_tools_exit();

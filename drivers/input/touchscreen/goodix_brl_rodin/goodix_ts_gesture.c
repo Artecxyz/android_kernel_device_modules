@@ -51,26 +51,46 @@ static int gesture_event_handler(struct goodix_ts_core *cd,
 	struct goodix_ic_info_misc *misc = &cd->ic_info.misc;
 	int ges_read_len;
 	u8 event_status;
-	int ret;
+	int ret = 0;
 	bool sync_late = false;
 
-	ges_read_len = IRQ_EVENT_HEAD_LEN + FOD_EVENT_LEN;
-	ret = hw_ops->read(cd, misc->touch_data_addr,
-			pre_buf, ges_read_len);
+	ts_info("scptp_cur_state=%d\n", scp_tp_param.param0);
+
+	if (scp_tp_param.param0 == 3) {
+		ges_read_len = scp_tp_param.gesture_len;
+		memcpy(pre_buf, scp_tp_param.gesture_data, ges_read_len);
+	} else {
+		ges_read_len = IRQ_EVENT_HEAD_LEN_LARGER;
+		ret = hw_ops->read(cd, misc->touch_data_addr,
+				pre_buf, ges_read_len);
+	}
+
+	if (debug_log_level >= GTP_LOG_DEBUG) {
+		u8 dbg_buf[80] = {0};
+		int dbg_ret = hw_ops->read(cd, 0x10218, dbg_buf, sizeof(dbg_buf));
+
+		if (dbg_ret)
+			ts_err("failed get debug info\n");
+		else
+			ts_debug("GF_DEBUG: %*ph\n", (int)sizeof(dbg_buf), dbg_buf);
+	}
+
 	if (ret) {
-		ts_err("failed get gesture event head data, ret=%d", ret);
+		ts_err("failed get gesture event head data");
 		return ret;
 	}
+
+	if (debug_log_level >= GTP_LOG_DEBUG)
+		ts_debug("len=%d, data_buf: %*ph\n",
+				ges_read_len, ges_read_len, pre_buf);
 
 	if (checksum_cmp(pre_buf, IRQ_EVENT_HEAD_LEN, CHECKSUM_MODE_U8_LE)) {
 		ts_err("touch head checksum err");
 		ts_err("touch_head %*ph", IRQ_EVENT_HEAD_LEN, pre_buf);
-		ts_event->retry = 1;
 		if (pre_buf[4] == GOODIX_GESTURE_FOD_UP && pre_buf[0] == 0) {
 			ts_info("warning: fod up checksum err");
 			sync_late = true;
 		} else {
-			ts_info("checksum err, return -EINVAL");
 			return -EINVAL;
 		}
 	}
@@ -80,8 +100,6 @@ static int gesture_event_handler(struct goodix_ts_core *cd,
 	if (event_status & GOODIX_GESTURE_EVENT || sync_late) {
 		ts_event->event_type = EVENT_GESTURE;
 		ts_event->gesture_type = pre_buf[4];
-	} else {
-		ts_info("no gesture event in status, event_status=0x%02x", event_status);
 	}
 
 	if (cd->sync_mode == SYNC)
@@ -108,7 +126,7 @@ int goodix_gesture_ist(struct goodix_ts_core *cd)
 	unsigned int fodx, fody, fod_id;
 	unsigned int overlay_area;
 #endif
-	u8 gesture_data[32];
+	u8 gesture_data[32] = {0};
 
 	if (atomic_read(&cd->suspended) == 0)
 		return EVT_CONTINUE;
@@ -117,13 +135,12 @@ int goodix_gesture_ist(struct goodix_ts_core *cd)
 
 	ret = gesture_event_handler(cd, &gs_event, gesture_data);
 	if (ret) {
-		ts_err("failed get gesture data, ret=%d, goto re_send_ges_cmd", ret);
+		ts_err("failed get gesture data");
 		goto re_send_ges_cmd;
 	}
 
 	if (!(gs_event.event_type & EVENT_GESTURE)) {
-		ts_info("no EVENT_GESTURE in event_type=0x%x, goto re_send_ges_cmd",
-			gs_event.event_type);
+		ts_err("invalid event type: 0x%x", gs_event.event_type);
 		goto re_send_ges_cmd;
 	}
 
@@ -152,6 +169,8 @@ int goodix_gesture_ist(struct goodix_ts_core *cd)
 		fody *= cd->board_data.super_resolution_factor;
 		ts_debug("gesture coordinate fodx: %d, fody: %d, fod_id: %d, overlay_area: %d",
 					fodx, fody, fod_id, overlay_area);
+		input_report_key(cd->input_dev, BTN_INFO, 1);
+		input_sync(cd->input_dev);
 #ifdef TYPE_B_PROTOCOL
 		input_mt_slot(cd->input_dev, fod_id);
 		input_mt_report_slot_state(cd->input_dev, MT_TOOL_FINGER, 1);
@@ -168,15 +187,10 @@ int goodix_gesture_ist(struct goodix_ts_core *cd)
 		cd->fod_finger = true;
 		update_fod_press_status_common(1);
 		goto gesture_ist_exit;
-		break;
 
 	case GOODIX_GESTURE_FOD_UP:
 		cd->fod_down_before_suspend = false;
-		if (!(cd->gesture_enabled & FOD_EN) && (driver_get_touch_mode_common(TOUCH_ID, Touch_Nonui_Mode) != 2)
-#ifndef TOUCH_THP_SUPPORT
-			&& (!cd->fod_finger)
-#endif
-			) {
+		if (!(cd->gesture_enabled & FOD_EN) && (driver_get_touch_mode_common(TOUCH_ID, Touch_Nonui_Mode) != 2)) {
 			ts_info("not enable FOD Up");
 			if (cd->fod_finger)
 				goto gesture_ist_exit;
@@ -187,19 +201,18 @@ int goodix_gesture_ist(struct goodix_ts_core *cd)
 		if (cd->fod_finger) {
 			ts_info("gesture fod up, overlay_area: %d", overlay_area);
 			cd->fod_finger = false;
+			input_report_key(cd->input_dev, BTN_INFO, 0);
+			input_sync(cd->input_dev);
 #ifdef TYPE_B_PROTOCOL
 			input_mt_slot(cd->input_dev, fod_id);
 			input_mt_report_slot_state(cd->input_dev, MT_TOOL_FINGER, 0);
 #endif
 			input_report_key(cd->input_dev, BTN_TOUCH, 0);
 			input_report_key(cd->input_dev, BTN_TOOL_FINGER, 0);
-			input_report_abs(cd->input_dev, ABS_MT_WIDTH_MAJOR, 0);
-			input_report_abs(cd->input_dev, ABS_MT_WIDTH_MINOR, 0);
 			input_sync(cd->input_dev);
 			update_fod_press_status_common(0);
 		}
 		goto gesture_ist_exit;
-		break;
 #endif
 
 	case GOODIX_GESTURE_SINGLE_TAP:
@@ -234,8 +247,10 @@ int goodix_gesture_ist(struct goodix_ts_core *cd)
 	}
 
 re_send_ges_cmd:
-	if (hw_ops->gesture(cd, cd->gesture_enabled))
-		ts_info("warning: failed re_send gesture cmd");
+	if (scp_tp_param.param0 != 3) {
+		if (hw_ops->gesture(cd, cd->gesture_enabled))
+			ts_info("warning: failed re_send gesture cmd");
+	}
 
 gesture_ist_exit:
 	mutex_unlock(&cd->report_mutex);

@@ -467,8 +467,8 @@ struct fts_test {
     u8 reserved_b4[4];
     char *csv_data_buffer;
     int csv_item_cnt;                 /* 0xc0 */
-    int csv_item_sraw;                /* 0xc4 */
-    int csv_item_scb;                 /* 0xc8 */
+    int csv_item_scb;
+    int csv_item_sraw;
     u32 data_valid_mask;
     u32 rawshift_result_mask;
     int csv_item_af_noise;            /* 0xd4 */
@@ -571,8 +571,8 @@ _Static_assert(__builtin_offsetof(struct fts_test, basic_thr_count) == 0xb0, "ba
 _Static_assert(__builtin_offsetof(struct fts_test, proc_entry) == 0x3d0, "proc_entry@0x3d0 (blob fts_test_init 0x16650)");
 _Static_assert(__builtin_offsetof(struct fts_test, csv_item_cnt) == 0xc0, "csv_item_cnt@0xc0");
 _Static_assert(__builtin_offsetof(struct fts_test, csv_data_buffer) == 0xb8, "csv_data_buffer@0xb8 (blob 0x1659c/0x18844)");
-_Static_assert(__builtin_offsetof(struct fts_test, csv_item_sraw) == 0xc4, "csv_item_sraw@0xc4");
-_Static_assert(__builtin_offsetof(struct fts_test, csv_item_scb) == 0xc8, "csv_item_scb@0xc8");
+_Static_assert(__builtin_offsetof(struct fts_test, csv_item_scb) == 0xc4, "csv_item_scb@0xc4");
+_Static_assert(__builtin_offsetof(struct fts_test, csv_item_sraw) == 0xc8, "csv_item_sraw@0xc8");
 _Static_assert(__builtin_offsetof(struct fts_test, csv_item_af_noise) == 0xd4, "csv_item_af_noise@0xd4");
 _Static_assert(__builtin_offsetof(struct fts_test, item1_data) == 0x40, "item1@0x40");
 _Static_assert(__builtin_offsetof(struct fts_test, item7_data) == 0x70, "item7@0x70");

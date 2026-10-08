@@ -3,7 +3,6 @@
 #include "goodix_ts_core.h"
 #include "goodix_brl_normalize_coeffi.h"
 
-
 #define NORMALIZE_K_FILE_NAME		"goodix_normalize.csv"
 
 static u16 g_cfg_checksum;
@@ -268,7 +267,6 @@ static int check_for_normalize_k_update(u16 current_ver)
 {
 	normalize_k_head_t *normalize_head = NULL;
 
-
 	if (normalize_k_array[0].size == 0 || !normalize_k_array[0].data) {
 		ts_err("can't find valid normalize param, skip update normalize coeffi");
 		return 0;
@@ -425,7 +423,7 @@ int goodix_normalize_coeffi_update(struct goodix_ts_core *cd)
 	output_pack = kzalloc(1024 * 16, GFP_KERNEL);
 	read_back_pack = kzalloc(1024 * 16, GFP_KERNEL);
 	if (!output_pack || !read_back_pack) {
-		ts_err("failed alloc memory");
+		ts_err("alloc read_back_pack or output_pack memory failed");
 		ret = -1;
 		goto err_out;
 	}

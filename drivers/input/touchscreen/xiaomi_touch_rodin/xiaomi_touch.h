@@ -265,8 +265,8 @@ typedef struct hardware_operation {
 	int (*htc_ic_getModeValue)(common_data_t *common_data);		/* 0xa8 */
 	int (*ic_resume_suspend)(bool is_resume, u8 gesture_type);	/* 0xb0 */
 	void (*ic_set_charge_state)(int status);
-	void (*touch_dfs_test)(int value);				/* +0xc0 */
-	void (*xiaomi_touch_fod_test)(int value);			/* +0xc8 */
+	void (*touch_dfs_test)(int value);
+	void (*xiaomi_touch_fod_test)(int value);
 	int (*set_thermal_temp)(int temp, bool force);
 	int (*get_limit_csv_version)(char limit_version[30]);
 	void (*set_mode_long_value)(s32 value[], int length);
@@ -283,12 +283,12 @@ typedef struct hardware_operation {
 } hardware_operation_t;
 
 typedef struct xiaomi_touch_driver_param {
-	s8 touch_id;						/* 0x000 */
+	s8 touch_id;
 	char hal_version[HAL_VERSION_LENGTH];			/* 0x001 */
-	char limit_csv_version[LIMIT_CSV_VERSION_LENGTH];	/* 0x081 */
 	hardware_param_t hardware_param;
 	hardware_operation_t hardware_operation;
-} xiaomi_touch_driver_param_t;
+	char limit_csv_version[LIMIT_CSV_VERSION_LENGTH];
+} xiaomi_touch_driver_param_t;						/* sizeof == 0x2B0 */
 
 typedef struct xiaomi_touch {
 	struct device *dev;
@@ -340,20 +340,31 @@ static_assert(__XT_OFF(xiaomi_touch_data_t, boost_state) == 0x2A24, "boost state
 static_assert(sizeof(((xiaomi_touch_data_t *)0)->boost_state) == 0x54, "boost state size 0x54B");
 static_assert(__XT_OFF(xiaomi_touch_driver_param_t, touch_id) == 0x000, "param touch_id @0");
 static_assert(__XT_OFF(xiaomi_touch_driver_param_t, hal_version) == 0x001, "hal_version @1");
-static_assert(__XT_OFF(xiaomi_touch_driver_param_t, limit_csv_version) == 0x081, "limit_csv @81");
-static_assert(__XT_OFF(xiaomi_touch_driver_param_t, hardware_param) == 0x0A0, "hw param @a0");
-static_assert(__XT_OFF(xiaomi_touch_driver_param_t, hardware_operation) == 0x178, "ops @178");
+static_assert(__XT_OFF(xiaomi_touch_driver_param_t, hardware_param) == 0x082,
+	      "hw_param offset 0x82");
+static_assert(__XT_OFF(xiaomi_touch_driver_param_t, hardware_param) + sizeof(hardware_param_t) == 0x158,
+	      "param/ops boundary at 0x158");
+static_assert(__XT_OFF(xiaomi_touch_driver_param_t, hardware_operation) == 0x158,
+	      "ops offset 0x158");
+static_assert(__XT_OFF(xiaomi_touch_driver_param_t, limit_csv_version) == 0x290,
+	      "limit_csv offset 0x290");
+static_assert(sizeof(xiaomi_touch_driver_param_t) == 0x2B0,
+	      "struct size 0x2B0");
 static_assert(__XT_OFF(hardware_operation_t, ic_self_test) == 0x00, "ops slot0");
 static_assert(__XT_OFF(hardware_operation_t, set_mode_value) == 0x20, "ops slot4");
 static_assert(__XT_OFF(hardware_operation_t, cmd_update_func) == 0x48, "ops slot9");
 static_assert(__XT_OFF(hardware_operation_t, ic_enable_irq) == 0x50, "ops slot10");
 static_assert(__XT_OFF(hardware_operation_t, htc_ic_setModeValue) == 0xA0, "ops slot20");
-static_assert(__XT_OFF(hardware_operation_t, ic_resume_suspend) == 0xB0, "ops slot 22");
-static_assert(__XT_OFF(hardware_operation_t, ic_set_charge_state) == 0xB8,
-	      "base ops end at 0xB8 (0x178+0xB8 = 0x230)");
-static_assert(sizeof(hardware_operation_t) == 0x138, "ops = 23 base + 16 extended slots");
-static_assert(sizeof(xiaomi_touch_driver_param_t) == 0x2B0,
-	      "struct size 0x2B0");
+static_assert(__XT_OFF(hardware_operation_t, ic_resume_suspend) == 0xB0, "ops slot22");
+static_assert(__XT_OFF(hardware_operation_t, ic_set_charge_state) == 0xB8, "ops slot 23");
+static_assert(__XT_OFF(hardware_operation_t, touch_dfs_test) == 0xC0, "ops slot 24");
+static_assert(__XT_OFF(hardware_operation_t, xiaomi_touch_fod_test) == 0xC8,
+	      "ops slot 25");
+static_assert(__XT_OFF(hardware_operation_t, set_thermal_temp) == 0xD0,
+	      "ops slot 26");
+static_assert(__XT_OFF(hardware_operation_t, get_limit_csv_version) == 0xD8,
+	      "ops slot 27");
+static_assert(sizeof(hardware_operation_t) == 0x138, "ops = 27 base + 12 extended slots");
 #undef __XT_OFF
 
 #pragma pack(1)

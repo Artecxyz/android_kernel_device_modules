@@ -209,30 +209,49 @@ struct ftxxxx_proc {
 };
 
 struct fts_ts_platform_data {
-        const char *iovdd_reg_name;
-        const char *avdd_reg_name;
-        u32 irq_gpio;
-        u32 irq_gpio_flags;
-        u32 reset_gpio;
-        u32 reset_gpio_flags;
-        int avdd_gpio;
-        bool have_key;
-        u32 key_number;
-        u32 keys[FTS_MAX_KEYS];
-        u32 key_y_coords[FTS_MAX_KEYS];
-        u32 key_x_coords[FTS_MAX_KEYS];
-        u32 x_max;
-        u32 y_max;
-        u32 x_min;
-        u32 y_min;
-        u32 max_touch_number;
+	u32 irq_gpio;
+	u32 irq_gpio_flags;
+	u32 reset_gpio;
+	u32 reset_gpio_flags;
+	int avdd_gpio;
+	u32 avdd_gpio_flags;
+	char avdd_reg_name[40];
+	char iovdd_reg_name[40];
+	bool have_key;
+	u32 key_number;
+	u32 keys[FTS_MAX_KEYS];
+	u32 key_x_coords[FTS_MAX_KEYS];
+	u32 key_y_coords[FTS_MAX_KEYS];
+	u32 x_max;
+	u32 y_max;
+	u32 x_min;
+	u32 y_min;
+	u32 max_touch_number;
 	u32 super_resolution_factors;
-/*#ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE*/
 	u32 touch_range_array[5];
 	u32 touch_def_array[4];
 	u32 touch_expert_array[4 * EXPERT_ARRAY_SIZE];
-/*#endif*/
 };
+_Static_assert(sizeof(struct fts_ts_platform_data) == 0x10C, "_b583b-B10 sizeof(pdata)==0x10C (blob probe 0x10660 kmalloc_trace)");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, irq_gpio) == 0x00, "_b583b-B10 irq_gpio@0x00");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, reset_gpio) == 0x08, "_b583b-B10 reset_gpio@0x08");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, avdd_gpio) == 0x10, "_b583b-B10 avdd_gpio@0x10");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, avdd_reg_name) == 0x18, "_b583b-B10 avdd_reg_name@0x18 (probe 0x10A94 strncpy)");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, iovdd_reg_name) == 0x40, "_b583b-B10 iovdd_reg_name@0x40 (probe 0x10AFC strncpy)");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, have_key) == 0x68, "_b583b-B10 have_key@0x68 (probe 0x108F0 STRB)");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, key_number) == 0x6C, "_b583b-B10 key_number@0x6C (probe 0x108F8)");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, keys) == 0x70, "_b583b-B10 keys@0x70 (probe 0x10928)");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, key_x_coords) == 0x80, "_b583b-B10 key_x_coords@0x80 (VK print 0x10990)");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, key_y_coords) == 0x90, "_b583b-B10 key_y_coords@0x90 (VK print 0x10968)");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, x_max) == 0xA0, "_b583b-B10 x_max@0xA0 (abs_params max=0xA0)");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, y_max) == 0xA4, "_b583b-B10 y_max@0xA4");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, x_min) == 0xA8, "_b583b-B10 x_min@0xA8 (abs_params min=0xA8)");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, y_min) == 0xAC, "_b583b-B10 y_min@0xAC");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, max_touch_number) == 0xB0, "_b583b-B10 max_touch_number@0xB0 (probe 0x10BB0)");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, super_resolution_factors) == 0xB4, "_b583b-B10 super_resolution_factors@0xB4 (probe 0x10B5C)");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, touch_range_array) == 0xB8, "_b583b-B10 touch_range_array@0xB8 (probe 0x10BDC)");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, touch_def_array) == 0xCC, "_b583b-B10 touch_def_array@0xCC (probe 0x10BBC)");
+_Static_assert(__builtin_offsetof(struct fts_ts_platform_data, touch_expert_array) == 0xDC, "_b583b-B10 touch_expert_array@0xDC (probe 0x10BFC)");
 /*thp struct tp_raw*/
 #if 0
 #ifdef THP_FRAMEDATA_DEBUG
@@ -482,7 +501,7 @@ struct fts_ts_data {
         u32 ta_size;
         u8 *ta_buf;
 
-        struct frame_thp_data frame_data;
+	u8 reserved_frame_zone[0x660];
         u8 *bus_tx_buf;
         u8 *bus_rx_buf;
         int bus_type;
@@ -495,53 +514,41 @@ struct fts_ts_data {
         struct pinctrl_state *pins_suspend;
         struct pinctrl_state *pins_release;
 	struct pinctrl_state *pinctrl_state_spimode;
-	struct pinctrl_state *pinctrl_state_cs_spimode;
-	struct pinctrl_state *pinctrl_state_cs_gpiomode;
-	struct pinctrl_state *pinctrl_touch_mode_ap;
-	struct pinctrl_state *pinctrl_touch_mode_scp;
-	int dump_type;
-	struct delayed_work thp_signal_work;
 	struct pinctrl_state *pinctrl_dvdd_enable;
 	struct pinctrl_state *pinctrl_dvdd_disable;
+	struct pinctrl_state *pinctrl_state_cs_gpiomode;
+	struct pinctrl_state *pinctrl_state_cs_spimode;
+	struct pinctrl_state *pinctrl_touch_mode_ap;
+	struct pinctrl_state *pinctrl_touch_mode_scp;
 #endif
 #ifdef FTS_TOUCHSCREEN_FOD
-	int fod_status;
 	bool finger_in_fod;
 	bool fod_finger_skip;
 	int overlap_area;
-	int fod_icon_status;
-	struct mutex fod_mutex;
+	int fod_status;
+	u8 reserved_fod[0x2C];
 	bool point_id_changed;
 #endif
-
 	struct mutex cmd_update_mutex;
-	bool poweroff_on_sleep;
-	u8 gesture_status;
 	int nonui_status;
 	int doubletap_status;
 	int aod_status;
-        int sensor_tap_status;
+	u8 reserved_bd0[12];
+	int palm_status;
+	bool poweroff_on_sleep;
+	u8 gesture_status;
 	struct dentry *tpdbg_dentry;
 	bool gamemode_enabled;
 	bool power_status;
 	bool is_expert_mode;
 	u8 gesture_cmd;
 	bool gesture_cmd_delay;
-	int current_fps;
 	int report_rate_status;
-	void *notifier_cookie;
-	struct delayed_work panel_notifier_register_work;
+	int current_fps;
+	u8 reserved_mid[0x90];
 	bool enable_touch_raw;
-	struct tp_frame thp_frame;
-	bool fod_pressed;
-	int palm_status;
-
-#ifdef TOUCH_THP_SUPPORT
 	struct delayed_work thp_signal_work;
-#ifdef TOUCH_DUMP_TIC_SUPPORT
 	int dump_type;
-#endif /* TOUCH_DUMP_TIC_SUPPORT */
-#endif
 };
 
 _Static_assert(__builtin_offsetof(struct ftxxxx_proc, opmode) == 0x08, "_b582-TEST opmode@0x08");
@@ -593,6 +600,68 @@ _Static_assert(__builtin_offsetof(struct fts_ts_data, gesture_support) == 0x2e4,
                "_b583-FTS gesture_support@0x2e4 (blob fts_gesture_readdata ldrb [x0,#0x2e4])");
 _Static_assert(__builtin_offsetof(struct fts_ts_data, gesture_bmode) == 0x2e5,
                "_b583-FTS gesture_bmode@0x2e5 (blob fts_gesture_bm_show/store)");
+
+_Static_assert(sizeof(struct pen_event) == 48, "sizeof(pen_event)==48");
+_Static_assert(sizeof(struct mutex) == 0x30, "_b583b-B8 sizeof(mutex)==0x30 (6.18 mutex_types.h)");
+_Static_assert(sizeof(struct delayed_work) == 0x88, "sizeof(delayed_work)==0x88");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, old_point_id) == 0x2e6, "_b583b-B8 old_point_id@0x2e6");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pen_etype) == 0x2e7, "_b583b-B8 pen_etype@0x2e7 (blob fts_pen_show/store ldrb/strb)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pevent) == 0x2e8, "_b583b-B8 pevent@0x2e8");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, events) == 0x318, "_b583b-B8 events@0x318 (blob irq_handler ADD X8,X19,#0x318 → input_report_b)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, touch_addr) == 0x430, "_b583b-B8 touch_addr@0x430 (blob irq_handler STRB 0xEEA0)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, touch_size) == 0x434, "_b583b-B8 touch_size@0x434 (blob touch_size_show 0x15C1C)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, touch_fod_addr) == 0x438, "_b583b-B8 touch_fod_addr@0x438 (blob fod STRB 0x438)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, touch_fod_size) == 0x43c, "_b583b-B8 touch_fod_size@0x43c (blob fod STR 0x43c)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, touch_buf) == 0x440, "_b583b-B8 touch_buf@0x440 (blob probe 0x1125C/irq 0xEE50)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, touch_event_num) == 0x448, "_b583b-B8 touch_event_num@0x448 (blob irq 0xF3E4/report_b LDRSW 0x100C0)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, touch_points) == 0x44c, "_b583b-B8 touch_points@0x44c (blob report_b ldr/str)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, key_state) == 0x450, "_b583b-B8 key_state@0x450 (blob report_b 0x10164..)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, ta_flag) == 0x454, "_b583b-B8 ta_flag@0x454 (blob ta_open/ta_read/irq 0xFA54..0xFA60)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, ta_size) == 0x458, "ta_size@0x458");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, ta_buf) == 0x460, "ta_buf@0x460");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, bus_tx_buf) == 0xac8, "_b583b-B8 bus_tx_buf@0xac8 (blob fts_bus_init/write/probe 0x11460)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, bus_rx_buf) == 0xad0, "_b583b-B8 bus_rx_buf@0xad0 (blob fts_read/fts_bus_exit)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, bus_type) == 0xad8, "_b583b-B8 bus_type@0xad8 (blob hid2std/ft5008_upgrade LDR W)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, iovdd) == 0xae0, "_b583b-B8 iovdd@0xae0 (blob power_source_* 0xae0)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, avdd) == 0xae8, "_b583b-B8 avdd@0xae8 (blob power_source_* 0xae8)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, lockdown_info) == 0xaf0, "lockdown_info@0xaf0");
+#if FTS_PINCTRL_EN
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pinctrl) == 0xaf8, "_b583b-B8 pinctrl@0xaf8 (blob power_source_exit 0x1275C)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pins_active) == 0xb00, "_b583b-B8 pins_active@0xb00 (blob init 0x11F10/power 0x12184)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pins_suspend) == 0xb08, "_b583b-B8 pins_suspend@0xb08");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pins_release) == 0xb10, "_b583b-B8 pins_release@0xb10 (blob power_source_exit 0x12768)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pinctrl_state_spimode) == 0xb18, "_b583b-B8 spimode@0xb18 (blob power 0x121A4)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pinctrl_dvdd_enable) == 0xb20, "dvdd_enable@0xb20");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pinctrl_dvdd_disable) == 0xb28, "dvdd_disable@0xb28");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pinctrl_state_cs_gpiomode) == 0xb30, "cs_gpio@0xb30");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pinctrl_state_cs_spimode) == 0xb38, "cs_spi@0xb38");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pinctrl_touch_mode_ap) == 0xb40, "_b583b-B8 touch_ap@0xb40");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pinctrl_touch_mode_scp) == 0xb48, "_b583b-B8 touch_scp@0xb48");
+#endif
+#ifdef FTS_TOUCHSCREEN_FOD
+_Static_assert(__builtin_offsetof(struct fts_ts_data, finger_in_fod) == 0xb50, "_b583b-B8 finger_in_fod@0xb50 (blob irq 0xF5DC → tp_frame.fod_pressed)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, fod_finger_skip) == 0xb51, "fod_finger_skip@0xb51");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, overlap_area) == 0xb54, "overlap_area@0xb54");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, point_id_changed) == 0xb88, "point_id_changed@0xb88");
+#endif
+_Static_assert(__builtin_offsetof(struct fts_ts_data, palm_status) == 0xbd8, "_b583b-B8 palm_status@0xbd8 (blob palm_sensor_write 0xDDA8 / irq 0x9410)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, poweroff_on_sleep) == 0xbdc, "poweroff_on_sleep@0xbdc");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, gesture_status) == 0xbdd, "_b583b-B8 gesture_status@0xbdd (blob update_gesture_state 0xEBA4..0xECB4)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, tpdbg_dentry) == 0xbe0, "tpdbg_dentry@0xbe0");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, gamemode_enabled) == 0xbe8, "_b583b-B8 gamemode_enabled@0xbe8 (blob 0x93E4/0xE900/0xDD28)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, is_expert_mode) == 0xbea, "_b583b-B8 is_expert_mode@0xbea (blob game_mode_update 0xD218)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, gesture_cmd) == 0xbeb, "_b583b-B8 gesture_cmd@0xbeb (blob update_gesture_state 0xEBB4)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, gesture_cmd_delay) == 0xbec, "_b583b-B8 gesture_cmd_delay@0xbec (blob update_gesture_state 0xEBF4)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, current_fps) == 0xbf4, "_b583b-B8 current_fps@0xbf4 (blob probe 0x10D8C/game_mode_update 0xD260)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, enable_touch_raw) == 0xc88, "_b583b-B8 enable_touch_raw@0xc88 (blob 0xB410/0xD194/0xF614)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, thp_signal_work) == 0xc90, "_b583b-B8 thp_signal_work@0xc90 (blob probe INIT_DELAYED_WORK 0x106E0..0x10718)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, dump_type) == 0xd18, "_b583b-B8 dump_type@0xd18 (blob irq 0xF5EC → tp_frame+0x1018)");
+_Static_assert(sizeof(struct fts_ts_data) == 0xd20, "_b583b-B8 sizeof(fts_ts_data)==0xd20 (blob probe 0x10660 kmalloc_trace w2=0xD20)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, ts_workqueue) == 0x60, "_b583b-B8 ts_workqueue@0x60 (blob probe 0x10CF8)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, charger_status) == 0x1a8, "_b583b-B8 charger_status@0x1a8 (blob set_charge_state 0xCD8C/charger_on 0xAA30)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, ts_waitqueue) == 0x1b0, "_b583b-B8 ts_waitqueue@0x1b0 (blob irq_handler wake_up ADD X0,X19,#0x1B0)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, irq_lock) == 0x208, "_b583b-B8 irq_lock@0x208 (blob probe spin_lock_init 0x10D1C STR WZR)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, report_mutex) == 0x210, "_b583b-B8 report_mutex@0x210 (blob irq_handler mutex_lock ADD X21,X19,#0x210)");
 
 enum GESTURE_MODE_TYPE {
 	GESTURE_DOUBLETAP,

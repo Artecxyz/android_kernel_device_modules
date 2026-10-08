@@ -2342,15 +2342,21 @@ static int fts_parse_dt(struct device *dev, struct fts_ts_platform_data *pdata)
     else
         FTS_ERROR("can't find avdd-gpio, use other power supply");
 
+    memset(pdata->avdd_reg_name, 0, sizeof(pdata->avdd_reg_name));
     ret = of_property_read_string(np, "focaltech,avdd-name", &name);
-    if (ret == 0)
+    if (ret == 0) {
         FTS_INFO("avdd name from dt: %s", name);
-    pdata->avdd_reg_name = (ret == 0) ? name : "avdd";
+        if (strlen(name) <= 0x27)
+            strncpy(pdata->avdd_reg_name, name, sizeof(pdata->avdd_reg_name));
+    }
 
+    memset(pdata->iovdd_reg_name, 0, sizeof(pdata->iovdd_reg_name));
     ret = of_property_read_string(np, "focaltech,iovdd-name", &name);
-    if (ret == 0)
+    if (ret == 0) {
         FTS_INFO("iovdd name from dt: %s", name);
-    pdata->iovdd_reg_name = (ret == 0) ? name : "iovdd";
+        if (strlen(name) <= 0x27)
+            strncpy(pdata->iovdd_reg_name, name, sizeof(pdata->iovdd_reg_name));
+    }
 
     ret = of_property_read_u32(np, "focaltech,super-resolution-factors", &temp_val);
     if (ret < 0) {
@@ -2405,29 +2411,20 @@ static int fts_parse_dt(struct device *dev, struct fts_ts_platform_data *pdata)
  */
 static void fts_set_charge_state(int status)
 {
-	int ret;
-	if (status == fts_data->charger_status) {
-		FTS_INFO("last charger status id %d, equal, skip", status);
+	struct fts_ts_data *ts_data = fts_data;
+
+	if (!ts_data)
+		return;
+
+	if (ts_data->pm_suspend) {
+		FTS_ERROR("TP is in suspend mode, don't set usb status!");
+		return;
 	}
 
-	fts_data->charger_status = status;
-	if(status) {
-		FTS_INFO("charger usb in");
-		ret = fts_write_reg(FTS_REG_CHARGER_MODE_EN, true);
-		if (ret < 0) {
-			FTS_ERROR("failed to set power supply status:%d", fts_data->charger_status);
-		} else {
-			FTS_DEBUG("success to set power supply status:%d", fts_data->charger_status);
-		}
-	}else {
-		FTS_INFO("charger usb out");
-		ret = fts_write_reg(FTS_REG_CHARGER_MODE_EN, false);
-		if (ret < 0) {
-			FTS_ERROR("failed to set power supply status:%d", fts_data->charger_status);
-		} else {
-			FTS_DEBUG("success to set power supply status:%d", fts_data->charger_status);
-		}
-	}
+	pm_stay_awake(ts_data->dev);
+	ts_data->charger_status = status;
+	fts_charger_on(fts_data, status != 0);
+	pm_relax(fts_data->dev);
 }
 #ifdef FTS_TOUCHSCREEN_FOD
 static void fts_xiaomi_touch_fod_test(int value)
@@ -4558,12 +4555,8 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
     mutex_init(&ts_data->bus_lock);
     init_waitqueue_head(&ts_data->ts_waitqueue);
 
-#ifdef FTS_TOUCHSCREEN_FOD
-	mutex_init(&ts_data->fod_mutex);
-#endif
     ts_data->doubletap_status = 0;
     ts_data->aod_status = 0;
-    ts_data->sensor_tap_status = 0;
     ts_data->report_rate_status = 240;
     /* Init communication interface */
     ret = fts_bus_init(ts_data);
