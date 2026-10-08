@@ -2346,7 +2346,10 @@ static int fts_parse_dt(struct device *dev, struct fts_ts_platform_data *pdata)
     ret = of_property_read_string(np, "focaltech,avdd-name", &name);
     if (ret == 0) {
         FTS_INFO("avdd name from dt: %s", name);
-        if (strlen(name) <= 0x27)
+        if (strlen(name) > 0x27)
+            FTS_INFO("invalied avdd name length: %ld > %ld",
+                     strlen(name), sizeof(pdata->avdd_reg_name));
+        else
             strncpy(pdata->avdd_reg_name, name, sizeof(pdata->avdd_reg_name));
     }
 
@@ -2354,7 +2357,10 @@ static int fts_parse_dt(struct device *dev, struct fts_ts_platform_data *pdata)
     ret = of_property_read_string(np, "focaltech,iovdd-name", &name);
     if (ret == 0) {
         FTS_INFO("iovdd name from dt: %s", name);
-        if (strlen(name) <= 0x27)
+        if (strlen(name) > 0x27)
+            FTS_INFO("invalied iovdd name length: %ld > %ld",
+                     strlen(name), sizeof(pdata->iovdd_reg_name));
+        else
             strncpy(pdata->iovdd_reg_name, name, sizeof(pdata->iovdd_reg_name));
     }
 
@@ -2603,40 +2609,6 @@ int fts_enable_idle_high_refresh_cycle(int *value)
 	return fts_write(writebuf_temp, 3);
 }
 
-#if 0
-int fts_htc_enter_idle(int *value)
-{
-	u8 writebuf[3] = { 0 };
-	int en_status = value[0];
-	FTS_INFO("idle data0[en_status]: %d, data1: %d, data2: %d", en_status, value[1], value[2]);
-	writebuf[0] = 0x2c;
-	if(en_status)
-	{
-		/*enter idle*/
-		if (value[1])
-		{
-			/*game mode for idle time*/
-			fts_enable_idle_high_refresh(1);
-			fts_enable_idle_high_refresh_cycle(value);
-			writebuf[0] = 0x37;
-			writebuf[1] =  ((value[2] >> 8) & 0xFF);
-			writebuf[2] =  (value[2] & 0xFF);
-		} else {
-			/*nomal mode for idle*/
-			writebuf[1] = 0x00;
-			writebuf[2] = 0x02;
-		}
-	} else {
-		/*exit idle*/
-		writebuf[1] = 0x00;
-		writebuf[2] = 0x01;
-	}
-
-	FTS_INFO("writebuf[0]:%d, writebuf[1]:%d, writebuf[2]:%d", writebuf[0], writebuf[1], writebuf[2]);
-	return fts_write(writebuf, 3);
-}
-#endif
-
 int fts_set_idle_high_refresh_mode(u8 mode, int value)
 {
         u8 buf_temp[3] = {0};
@@ -2680,6 +2652,7 @@ int fts_htc_enter_idle(int *value)
 	int idle_scan_cycle = 0;
 	int idle_scan_time = 0;
 
+	FTS_INFO("idle data0: %d, data1: %d, data2: %d", value[0], value[1], value[2]);
 	/* enable idle high refresh mode */
 	ret = fts_set_idle_high_refresh_mode(SET_IDLE_HIGH_BASE_EN_TYPE, idle_status == P_ACTIVE ? ENABLE : DISABLE);
 	if (ret < 0)
@@ -2701,7 +2674,6 @@ int fts_htc_enter_idle(int *value)
 	ret = fts_thp_ic_write_interfaces(SET_IC_WORK_MODE_TYPE, (s32 *)&idle_status, 1);
 	if (ret < 0)
 		FTS_ERROR("fail send send idle cmd, ret= %d", ret);
-	FTS_DEBUG("idle send suscess, data0:%d idle_scan_cycle:%d idle_scan_time:%d", idle_status, idle_scan_cycle, idle_scan_time);
 	return ret;
 }
 
