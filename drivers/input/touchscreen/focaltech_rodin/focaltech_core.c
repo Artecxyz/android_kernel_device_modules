@@ -3078,8 +3078,8 @@ static int fts_touch_doze_analysis(int value)
 	int result = 0;
 	//struct force_update_flag force_burn;
 
-	if (fts_data->suspended) {
-		FTS_INFO("%s touch in suspend, return\n", __func__);
+	if (!fts_data || (value != 7 && fts_data->suspended)) {
+		FTS_INFO("%s touch in suspend, return.", __func__);
 		return result;
 	}
 	switch(value) {
@@ -3098,7 +3098,7 @@ static int fts_touch_doze_analysis(int value)
 			fts_irq_disable();
 			free_irq(fts_data->irq, fts_data);
 			if(!request_threaded_irq(fts_data->irq, NULL, fts_irq_handler, IRQF_TRIGGER_FALLING | IRQF_ONESHOT, FTS_DRIVER_NAME, fts_data)) {
-				FTS_INFO("%s Request irq successfully\n", __func__);
+			FTS_INFO("%s Request irq successfully.", __func__);
 				fts_irq_enable();
 			}
 			break;
@@ -3111,8 +3111,18 @@ static int fts_touch_doze_analysis(int value)
 		case ENTER_RESUME:
 			schedule_resume_suspend_work_common(TOUCH_ID, true);
 			break;
+		case POWER_ON:
+			result = fts_power_source_ctrl_simplify(fts_data, 1);
+			if (result)
+				FTS_ERROR("failed power on");
+			break;
+		case POWER_OFF:
+			result = fts_power_source_ctrl_simplify(fts_data, 0);
+			if (result)
+				FTS_ERROR("failed power off");
+			break;
 		default:
-			FTS_INFO("%s don't support touch doze analysis\n", __func__);
+			FTS_INFO("%s don't support touch doze analysis.", __func__);
 			break;
 	}
 
@@ -4476,6 +4486,7 @@ void fts_init_xiaomi_touchfeature_v3(struct fts_ts_data *ts_data)
 	hardware_operation.touch_dfs_test = fts_touch_dfs_test;
 
 	FTS_INFO("enable thp");
+	fts_data->enable_touch_raw = true;
 #ifdef TOUCH_DUMP_TIC_SUPPORT
 	fts_data->dump_type = DUMP_OFF;
 #endif /* TOUCH_DUMP_TIC_SUPPORT */
