@@ -2646,21 +2646,21 @@ int fts_set_idle_high_refresh_mode(u8 mode, int value)
         return modeSupport == false ? -1 : fts_write(buf_temp, 3);
 }
 
-#define P_ACTIVE	0
-#define P_MONITOR	1
 int fts_htc_enter_idle(int *value)
 {
 	int ret;
 	int idle_status = value[0];
+	int en;
 	int idle_scan_cycle = 0;
 	int idle_scan_time = 0;
 
 	FTS_INFO("idle data0: %d, data1: %d, data2: %d", value[0], value[1], value[2]);
+	en = (idle_status == 1 && value[1] != 0 && value[2] != 0) ? 1 : 0;
 	/* enable idle high refresh mode */
-	ret = fts_set_idle_high_refresh_mode(SET_IDLE_HIGH_BASE_EN_TYPE, idle_status == P_ACTIVE ? ENABLE : DISABLE);
+	ret = fts_set_idle_high_refresh_mode(SET_IDLE_HIGH_BASE_EN_TYPE, en);
 	if (ret < 0)
 		FTS_ERROR("fail send send SET_IDLE_HIGH_BASE_EN_TYPE cmd, ret= %d !", ret);
-	if (idle_status == P_ACTIVE) {
+	if (en) {
 		idle_scan_cycle = value[1];
 		idle_scan_time = value[2];
 		/* set idle high refresh scan sycle */
@@ -2672,8 +2672,6 @@ int fts_htc_enter_idle(int *value)
 		if (ret < 0)
 			FTS_ERROR("fail send send SET_IDLE_HIGH_BASE_KEEP_TIME_TYPE cmd, ret= %d !", ret);
 	}
-	/* set work mode always 1*/
-	idle_status = P_MONITOR;
 	ret = fts_thp_ic_write_interfaces(SET_IC_WORK_MODE_TYPE, (s32 *)&idle_status, 1);
 	if (ret < 0)
 		FTS_ERROR("fail send send idle cmd, ret= %d", ret);
@@ -3107,6 +3105,12 @@ static int fts_touch_doze_analysis(int value)
 		case IRQ_PIN_LEVEL:
 			result = gpio_get_value(fts_data->pdata->irq_gpio) == 0 ? 0 : 1;
 			break;
+		case ENTER_SUSPEND:
+			schedule_resume_suspend_work_common(TOUCH_ID, false);
+			break;
+		case ENTER_RESUME:
+			schedule_resume_suspend_work_common(TOUCH_ID, true);
+			break;
 		default:
 			FTS_INFO("%s don't support touch doze analysis\n", __func__);
 			break;
@@ -3243,6 +3247,7 @@ static void tpdbg_shutdown(struct fts_ts_data *ts_data, bool enable)
 
 static void tpdbg_suspend(struct fts_ts_data *ts_data, bool enable)
 {
+	FTS_INFO("enter schedule_resume_suspend_work_common  enable %d", enable);
 	schedule_resume_suspend_work_common(TOUCH_ID, !enable);
 }
 
