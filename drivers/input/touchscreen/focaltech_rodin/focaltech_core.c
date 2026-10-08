@@ -2585,32 +2585,6 @@ static void fts_set_fod_downup(struct fts_ts_data *ts_data, int enable)
 	}
 }
 
-int fts_switch_report_rate(struct fts_ts_data *ts_data, bool on)
-{
-	int ret = 0;
-	FTS_INFO("on: %d, set Report_Rate_status:%s", on,  (on == true) ? "240HZ" : "120HZ");
-	if (on == 0) {
-		ts_data->report_rate_status = 120;
-		/*update Report_Rate to 120HZ*/
-		ret = fts_write_reg(0x92, 1);
-		if (ret < 0) {
-			FTS_ERROR("Failed to switch Report_Rate to 120HZ, ret=%d", ret);
-			return ret;
-		}
-	}
-	if (on == 1) {
-		ts_data->report_rate_status = 240;
-		/*update Report_Rate to 240HZ*/
-		ret = fts_write_reg(0x92, 0);
-		if (ret < 0) {
-			FTS_ERROR("Failed to switch Report_Rate to 240HZ, ret=%d", ret);
-			return ret;
-		}
-	}
-
-	return ret;
-}
-
 int fts_enable_idle_high_refresh(int en)
 {
 	u8 buf_temp[3] = {0};
@@ -2698,32 +2672,6 @@ int fts_set_idle_high_refresh_mode(u8 mode, int value)
         FTS_DEBUG("idle mode: 0x%x, value: %d ", mode, value);
 
         return modeSupport == false ? -1 : fts_write(buf_temp, 3);
-}
-
-int fts_send_camera_report_rate(int value)
-{
-	int ret = 0;
-	u8 writebuf[2] = { 0 };
-
-	if (value == 256) {
-		FTS_INFO("value[%d]: exit camera,report to 240hz ", value);
-		writebuf[1] = 0x00; /* 240Hz */
-	} else if (value == 257) {
-		FTS_INFO("value[%d]: enter camera, report to 135hz ", value);
-		writebuf[1] = 0x01; /* 135Hz */
-	} else {
-		FTS_INFO("value[%d], return", value);
-		return 0;
-	}
-
-	writebuf[0] = SET_CAMERA_STATUS_REPORT_RATE;
-	ret = fts_write(writebuf, 2);
-	if (ret < 0) {
-		FTS_ERROR("data write(addr:%x) fail,value:%x,ret:%d",
-			writebuf[0], writebuf[1], ret);
-	}
-
-	return ret;
 }
 
 #define P_ACTIVE	0
@@ -2894,39 +2842,8 @@ static void fts_set_cur_value(int mode_input, int *value_input)
 		FTS_ERROR("Error, fts_data is NULL or the parameter is incorrect");
 		return;
 	}
-	if (fts_data->suspended && mode_input != DATA_MODE_138) {
-		FTS_INFO("tp is suspend, skip set_cur_value: touch mode:%d, value:%d", mode, value);
-		return;
-	}
 
 	FTS_INFO("touch mode:%d, value:%d", mode, value);
-	if (mode == DATA_MODE_9) {
-		FTS_INFO("Mode:DATA_MODE_9  Report_Rate_status = %d", value);
-		if (value == 0) {
-			fts_data->report_rate_status = 120;
-			/*update Report_Rate to 120HZ*/
-			ret = fts_write_reg(0x92, 1);
-			if (ret < 0) {
-				FTS_ERROR("Failed to switch Report_Rate to 120HZ, ret=%d", ret);
-				return;
-			}
-		}
-		if (value == 1) {
-			fts_data->report_rate_status = 240;
-			/*update Report_Rate to 240HZ*/
-			ret = fts_write_reg(0x92, 0);
-			if (ret < 0) {
-				FTS_ERROR("Failed to switch Report_Rate to 240HZ, ret=%d", ret);
-				return;
-			}
-		}
-		return;
-	}
-	// for camera 
-	if (mode == DATA_MODE_25) {
-		fts_send_camera_report_rate(value);
-		return;
-	}
 	/*for thp cmd*/
 	if(mode == DATA_MODE_53) {
 		fts_htc_enable_empty_int(!!value);
@@ -2937,9 +2854,11 @@ static void fts_set_cur_value(int mode_input, int *value_input)
 		add_common_data_to_buf_common(0, SET_CUR_VALUE, DATA_MODE_178, 1, &touch_boost);
 		return;
 	}
-	if(mode == DATA_MODE_73) {
-		fts_data->report_rate_status = value;
-		FTS_INFO("ic report rate skip write");
+	if (mode == DATA_MODE_73) {
+		fts_data->current_fps = value;
+		ret = fts_thp_ic_write_interfaces(SET_REPORT_RATE_TYPE, &value, 2);
+		if (ret < 0)
+			FTS_ERROR("Failed to switch Report_Rate to %d Hz", value);
 		return;
 	}
 	if (mode == DATA_MODE_63) {
@@ -2948,16 +2867,10 @@ static void fts_set_cur_value(int mode_input, int *value_input)
 		return;
 	}
 	if (mode == DATA_MODE_66) {
-		if (fts_data->enable_touch_raw) {
-			FTS_INFO("hal init ready.");
-			schedule_delayed_work(&fts_data->thp_signal_work, 1 * HZ);
-		}
+		FTS_INFO("hal init ready.");
+		schedule_delayed_work(&fts_data->thp_signal_work, 1 * HZ);
 		return;
 	}
-	if (mode == DATA_MODE_54) {
-		fts_switch_report_rate(fts_data, !!value);
-		return;
-    }
 	if (mode == DATA_MODE_62) {
 		/*TO DO: ENRER IDLE*/
 		fts_htc_enter_idle(value_input);
@@ -2994,8 +2907,31 @@ static void fts_set_cur_value(int mode_input, int *value_input)
 		fts_htc_set_gesture_feedback(value);
 		return;
 	}
-	if (mode == DATA_MODE_177) {
-		update_weak_doubletap_value(value);
+	if (mode == DATA_MODE_49) {
+		FTS_INFO("%s SCP_TP_MISTOUCH", value ? "open" : "close");
+		fts_scp_tp_mistouch_close = (value == 0);
+		return;
+	}
+	if (mode == DATA_MODE_153) {
+		u8 writebuf[5] = { 0 };
+
+		FTS_INFO("glove enable: %d, down_thd: %d, up_thd: %d",
+			 value, value_input[1], value_input[2]);
+		ret = fts_write_reg(SET_GLOVE_EN_TYPE, value);
+		if (ret < 0)
+			FTS_ERROR("notify ic switch glove mode: %d failed!", value);
+		writebuf[0] = SET_DOWN_UP_THD_TYPE;
+		writebuf[1] = (u8)(value_input[1] >> 8);
+		writebuf[2] = (u8)value_input[1];
+		writebuf[3] = (u8)(value_input[2] >> 8);
+		writebuf[4] = (u8)value_input[2];
+		ret = fts_write(writebuf, sizeof(writebuf));
+		if (ret < 0)
+			FTS_ERROR("set down up level failed!");
+		return;
+	}
+	if (mode == DATA_MODE_163) {
+		fts_htc_set_double_scan((u8)value);
 		return;
 	}
 	FTS_WARNING("not support mode!");
@@ -3070,7 +3006,7 @@ static void fts_ic_switch_mode(u8 _gesture_type)
 	last_gesture_type = _gesture_type;
 }
 
-static void fts_game_mode_update(long mode_update_flag, int mode_value[DATA_MODE_45])
+static void fts_game_mode_update(long mode_update_flag, int mode_value[FTS_TOUCH_MODE_MAX])
 {
 	int temp_value = 0;
 	int ret = 0;
@@ -3298,48 +3234,30 @@ static void fts_init_touchmode_data(struct fts_ts_data *ts_data)
 
 static u8 fts_panel_vendor_read(void)
 {
-	u8 info = 0;
-	if (!fts_data) {
-		FTS_ERROR("fts data is null");
+	if (!fts_data)
 		return 0;
-	}
 
-	if (fts_data->lockdown_info[0] == 0x71 || fts_data->lockdown_info[0] == 0x46)
-		info = 0x46;
-
-	FTS_INFO("read info is %c", info);
-	return info;
+	return fts_data->lockdown_info[0];
 }
 
 static u8 fts_panel_color_read(void)
 {
-	u8 info = 0;
-	if (!fts_data) {
-		FTS_ERROR("fts data is null");
+	if (!fts_data)
 		return 0;
-	}
 
-	info = fts_data->lockdown_info[2];
-	FTS_INFO("read info is %c", info);
-	return info;
+	return fts_data->lockdown_info[2];
 }
 
 static u8 fts_panel_display_read(void)
 {
-	u8 info = 0;
-	if (!fts_data) {
-		FTS_ERROR("fts data is null");
+	if (!fts_data)
 		return 0;
-	}
 
-	info = fts_data->lockdown_info[1];
-	FTS_INFO("read info is %c", info);
-	return info;
+	return fts_data->lockdown_info[1];
 }
 
 static char fts_touch_vendor_read(void)
 {
-	FTS_INFO("return info is %c", '3');
 	return '3';
 }
 
@@ -3639,10 +3557,12 @@ static inline void fts_read_data_swap(char* data, int len)
 void converhex(u8 hex[4], int data)
 {
     int value = data;
+    FTS_DEBUG("[converhex] data before hex is: %d\n", data);
     hex[0] = (value & 0xFF);
     hex[1] = ((value >> 8) & 0xFF);
     hex[2] = ((value >> 16) & 0xFF);
     hex[3] = ((value >> 24) & 0xFF);
+    FTS_DEBUG("[converhex] hex after hex is: %s\n", hex);
 }
 
 static u32 buf_len_temp[] = {2, 2, 2, 2, 2, 2, 1 ,1, 1, 1, 2, 2, 2, 2, 8, 1, 2, 2, 2};
@@ -4241,20 +4161,6 @@ void fts_init_hardware_param(void)
 	fts_ic_fw_version(hardware_param.fw_version);
 }
 
-static void fts_seed_touch_mode_mirror(void)
-{
-	int i;
-	int val;
-
-	for (i = 0; i <= DATA_MODE_8; i++) {
-		val = driver_get_touch_mode_common(TOUCH_ID, i);
-		if (val < 0)
-			continue;
-		fts_touch_mode[i][SET_CUR_VALUE] = val;
-		fts_touch_mode[i][GET_CUR_VALUE] = val;
-	}
-}
-
 static void fts_get_mode_value(common_data_t *common_data)
 {
 	int mode = common_data->mode;
@@ -4267,12 +4173,9 @@ static void fts_get_mode_value(common_data_t *common_data)
 	}
 
 	if (value_type < 0 || value_type >= FTS_TOUCH_MODE_VALUE_NUM) {
-		if (fts_debug_log_level)
-			FTS_ERROR("value_type(%d) out of range", value_type);
 		return;
 	}
 
-	fts_seed_touch_mode_mirror();
 	common_data->data_buf[0] = fts_touch_mode[mode][value_type];
 
 	if (fts_debug_log_level >= 3)
@@ -4286,7 +4189,6 @@ static void fts_get_mode_all(common_data_t *common_data)
 	int *val = (int *)common_data->data_buf;
 
 	if (mode < FTS_TOUCH_MODE_MAX) {
-		fts_seed_touch_mode_mirror();
 		val[0] = fts_touch_mode[mode][GET_CUR_VALUE];
 		val[1] = fts_touch_mode[mode][GET_DEF_VALUE];
 		val[2] = fts_touch_mode[mode][GET_MIN_VALUE];
@@ -4305,8 +4207,6 @@ static void fts_reset_mode(common_data_t *common_data)
 {
 	int mode = common_data->mode;
 	int i;
-
-	fts_seed_touch_mode_mirror();
 
 	if (mode == DATA_MODE_0) {
 		for (i = DATA_MODE_0; i <= DATA_MODE_7; i++)
@@ -4459,8 +4359,6 @@ static void fts_update_touchmode_data(struct fts_ts_data *ts_data)
 	}
 #endif
 
-	fts_seed_touch_mode_mirror();
-
 	pm_stay_awake(ts_data->dev);
 	mutex_lock(&ts_data->cmd_update_mutex);
 
@@ -4470,8 +4368,6 @@ static void fts_update_touchmode_data(struct fts_ts_data *ts_data)
 	if (ts_data->is_expert_mode) {
 		val = fts_touch_mode[DATA_MODE_6][SET_CUR_VALUE];
 		if (val < 1 || val > 4) {
-			if (fts_debug_log_level)
-				FTS_ERROR("expert mode value(%d) out of range", val);
 			val = 1;
 		}
 		cmd[3] = (u8)ts_data->pdata->touch_expert_array[(val - 1) * 4 + 0];

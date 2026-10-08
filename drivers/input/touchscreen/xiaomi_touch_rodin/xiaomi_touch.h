@@ -198,106 +198,100 @@ typedef struct private_data {
 	u8 mmap_area;
 	s8 touch_id;
 	wait_queue_head_t poll_wait_queue_head;
-	wait_queue_head_t poll_wait_queue_head_for_cmd;
-	wait_queue_head_t poll_wait_queue_head_for_frame;
-	wait_queue_head_t poll_wait_queue_head_for_raw;
-
 	atomic_t common_data_index;
 	atomic_t frame_data_index;
 	atomic_t raw_data_index;
 } private_data_t;
 
 typedef struct xiaomi_touch_data {
-	s8 touch_id;
-
+	s8 touch_id;						/* 0x0000 */
 	atomic_t frame_data_buf_index;
 	u32 frame_data_size;
 	u8 frame_data_buf_size;
 	void *frame_data_mmap_base;
-	dma_addr_t frame_data_mmap_phy_base;
-
-	atomic_t raw_data_buf_index;
-	u32 raw_data_size;
-	u8 raw_data_buf_size;
-	void *raw_data_mmap_base;
-	dma_addr_t raw_data_mmap_phy_base;
-
-	struct list_head private_data_list;
-	spinlock_t private_data_lock;
-
-	atomic_t common_data_buf_index;
-	common_data_t common_data_buf[COMMON_DATA_BUF_SIZE];
-	struct mutex common_data_buf_lock;
+	dma_addr_t frame_data_mmap_phy_base;			/* 0x0018 dev_mmap area1 [xd+0x18] */
+	atomic_t raw_data_buf_index;				/* 0x0020 dev_poll [x19+0x20] */
+	u32 raw_data_size;					/* 0x0024 register_tpc [x26+0x34] */
+	u8 raw_data_buf_size;					/* 0x0028 register_tpc [x21+0x10] */
+	void *raw_data_mmap_base;				/* 0x0030 unregister_tpc [x26+0x40] */
+	dma_addr_t raw_data_mmap_phy_base;			/* 0x0038 dev_mmap area2 [xd+0x38] */
+	u8 reserved_0x40[8];					/* 0x0040 */
+	struct list_head private_data_list;			/* 0x0048 notify[0x578 ldr x21,[x19,#0x48]!] */
+	spinlock_t private_data_lock;				/* 0x0058 notify[0x568 add x20,x0,#0x58] */
+	atomic_t common_data_buf_index;				/* 0x005c dev_poll[0x6a18 ldr w9,[x19,#0x5c]] */
+	common_data_t common_data_buf[COMMON_DATA_BUF_SIZE];	/* 0x0060 */
+	struct mutex common_data_buf_lock;			/* 0x28b0 */
 	struct htc_ic_polldata* poll_data;
-
-	struct workqueue_struct *event_wq;
+	struct workqueue_struct *event_wq;			/* 0x28e8 */
 #if defined(CONFIG_DRM)
-	bool is_suspend;
-	struct work_struct suspend_work;
-	struct work_struct resume_work;
+	bool is_suspend;					/* 0x28f0 */
+	struct work_struct suspend_work;			/* 0x28f8 */
+	struct work_struct resume_work;				/* 0x2928 */
 	struct delayed_work panel_notifier_register_work;
 	struct device *dev;
 	struct notifier_block disp_nb;
-	int panel_register_retry;
 #endif
+	u32 reserved_2a00;					/* 0x2A00 */
+	u32 reserved_2a04;					/* 0x2A04 */
 	wait_queue_head_t temp_detect_wait_queue;
-	atomic_t temp_detect_ready[MAX_TOUCH_PANEL_COUNT];
-} xiaomi_touch_data_t;
+	atomic_t temp_detect_ready;
+	u8 boost_state[0x54];					/* 0x2A24..0x2A78 */
+} xiaomi_touch_data_t;						/* sizeof == 0x2A78 */
 
 typedef struct hardware_operation {
 	int (*ic_self_test)(char *type, int *result);
 	int (*ic_data_collect)(char *buf, int *length);
 	int (*ic_get_lockdown_info)(u8 lockdown_info[8]);
-	int (*ic_get_fw_version)(char fw_version[64]);
-	int (*get_limit_csv_version)(char limit_version[30]);
+	int (*ic_get_fw_version)(char fw_version[64]);			/* 0x18 */
 
 	void (*set_mode_value)(int mode, int *value);
 	void (*get_mode_value)(common_data_t *common_data);
-	void (*get_mode_all)(common_data_t *common_data);
-	void (*reset_mode)(common_data_t *common_data);
-	void (*ic_switch_mode)(u8 gesture_type);
-	void (*ic_enable_irq)(bool enable);
-	void (*cmd_update_func)(long mode_update_flag, int mode_value[DATA_MODE_45]);
-	void (*set_mode_long_value)(s32 value[], int length);
+	void (*get_mode_all)(common_data_t *common_data);		/* 0x30 */
+	void (*reset_mode)(common_data_t *common_data);			/* 0x38 */
+	void (*ic_switch_mode)(u8 gesture_type);			/* 0x40 */
+	void (*cmd_update_func)(long mode_update_flag, int mode_value[DATA_MODE_45]); /* 0x48 */
+	void (*ic_enable_irq)(bool enable);				/* 0x50 */
 
-	int (*palm_sensor_write)(int on);
-	int (*enable_touch_raw)(int en);
-	u8 (*panel_vendor_read)(void);
-	u8 (*panel_color_read)(void);
-	u8 (*panel_display_read)(void);
-	char (*touch_vendor_read)(void);
-	void (*get_touch_ic_buffer)(u64 address, u8 *buf);
-	int (*touch_doze_analysis)(int value);
-	int (*touch_log_level_control)(bool value);
+	int (*palm_sensor_write)(int on);				/* 0x58 */
+	int (*enable_touch_raw)(int en);				/* 0x60 */
+	u8 (*panel_vendor_read)(void);					/* 0x68 */
+	u8 (*panel_color_read)(void);					/* 0x70 */
+	u8 (*panel_display_read)(void);					/* 0x78 */
+	char (*touch_vendor_read)(void);				/* 0x80 */
+	void (*get_touch_ic_buffer)(u64 address, u8 *buf);		/* 0x88 */
+	int (*touch_doze_analysis)(int value);				/* 0x90 */
+	int (*touch_log_level_control)(bool value);			/* 0x98 */
+	int (*htc_ic_setModeValue)(common_data_t *common_data);		/* 0xa0 */
+	int (*htc_ic_getModeValue)(common_data_t *common_data);		/* 0xa8 */
+	int (*ic_resume_suspend)(bool is_resume, u8 gesture_type);	/* 0xb0 */
+	void (*ic_set_charge_state)(int status);
+	void (*touch_dfs_test)(int value);				/* +0xc0 */
+	void (*xiaomi_touch_fod_test)(int value);			/* +0xc8 */
+	int (*set_thermal_temp)(int temp, bool force);
+	int (*get_limit_csv_version)(char limit_version[30]);
+	void (*set_mode_long_value)(s32 value[], int length);
 	int (*touch_log_level_control_v2)(int value);
 	bool (*get_tddi_status)(void);
 	void (*set_nfc_to_touch_event)(u8 val);
 	void (*display_suspend_ready)(void);
-	int (*htc_ic_setModeValue)(common_data_t *common_data);
-	int (*htc_ic_getModeValue)(common_data_t *common_data);
-
-	int (*ic_resume_suspend)(bool is_resume, u8 gesture_type);
-	void (*ic_set_charge_state)(int status);
 	void (*ic_set_fod_value)(s32 value[], int length);
-	void (*xiaomi_touch_fod_test)(int value);
 	void (*xiaomi_touch_fod_attn_test)(int value);
 	void (*xiaomi_touch_fod_low_attn)(int value);
-	int (*set_thermal_temp)(int temp, bool force);
-	void (*touch_dfs_test)(int value);
 	void (*set_panel_notifier_status)(enum suspend_state panel_status[]);
 	void (*notify_sensorhub_status)(int notify_type);
 	void (*scp_mistouch_enable)(int *value);
 } hardware_operation_t;
 
 typedef struct xiaomi_touch_driver_param {
-	s8 touch_id;
-	char hal_version[HAL_VERSION_LENGTH];
-	char limit_csv_version[LIMIT_CSV_VERSION_LENGTH];
+	s8 touch_id;						/* 0x000 */
+	char hal_version[HAL_VERSION_LENGTH];			/* 0x001 */
+	char limit_csv_version[LIMIT_CSV_VERSION_LENGTH];	/* 0x081 */
 	hardware_param_t hardware_param;
 	hardware_operation_t hardware_operation;
 } xiaomi_touch_driver_param_t;
 
 typedef struct xiaomi_touch {
+	struct device *dev;
 	u16 use_count;
 	u8 panel_register_mask;
 	xiaomi_touch_data_t xiaomi_touch_data[MAX_TOUCH_PANEL_COUNT];
@@ -309,6 +303,58 @@ typedef struct xiaomi_touch {
 	void *input_event_time_line_mmap_base;
 	dma_addr_t input_event_time_line_phy_base;
 } xiaomi_touch_t;
+
+#define __XT_OFF(T, f)	offsetof(T, f)
+static_assert(sizeof(xiaomi_touch_data_t) == 0x2A78, "sizeof(xiaomi_touch_data_t) must equal 0x2A78");
+static_assert(__XT_OFF(xiaomi_touch_data_t, touch_id) == 0x0000, "touch_id @0");
+static_assert(__XT_OFF(xiaomi_touch_data_t, frame_data_buf_index) == 0x0004, "frame idx @4");
+static_assert(__XT_OFF(xiaomi_touch_data_t, frame_data_size) == 0x0008, "frame size @8");
+static_assert(__XT_OFF(xiaomi_touch_data_t, frame_data_buf_size) == 0x000C, "frame bufsz @c");
+static_assert(__XT_OFF(xiaomi_touch_data_t, frame_data_mmap_base) == 0x0010, "frame base @10");
+static_assert(__XT_OFF(xiaomi_touch_data_t, frame_data_mmap_phy_base) == 0x0018, "frame phy @18");
+static_assert(__XT_OFF(xiaomi_touch_data_t, raw_data_buf_index) == 0x0020, "raw idx @20");
+static_assert(__XT_OFF(xiaomi_touch_data_t, raw_data_size) == 0x0024, "raw size @24");
+static_assert(__XT_OFF(xiaomi_touch_data_t, raw_data_buf_size) == 0x0028, "raw bufsz @28");
+static_assert(__XT_OFF(xiaomi_touch_data_t, raw_data_mmap_base) == 0x0030, "raw base @30");
+static_assert(__XT_OFF(xiaomi_touch_data_t, raw_data_mmap_phy_base) == 0x0038, "raw phy @38");
+static_assert(__XT_OFF(xiaomi_touch_data_t, reserved_0x40) == 0x0040, "8B padding at 0x40");
+static_assert(__XT_OFF(xiaomi_touch_data_t, private_data_list) == 0x0048, "list @48");
+static_assert(__XT_OFF(xiaomi_touch_data_t, private_data_lock) == 0x0058, "lock @58");
+static_assert(__XT_OFF(xiaomi_touch_data_t, common_data_buf_index) == 0x005C, "common idx @5c");
+static_assert(__XT_OFF(xiaomi_touch_data_t, common_data_buf) == 0x0060, "common buf @60");
+static_assert(__XT_OFF(xiaomi_touch_data_t, common_data_buf_lock) == 0x28B0, "common lock @28b0");
+static_assert(__XT_OFF(xiaomi_touch_data_t, poll_data) == 0x28E0, "poll_data @28e0");
+static_assert(__XT_OFF(xiaomi_touch_data_t, event_wq) == 0x28E8, "event_wq @28e8");
+static_assert(__XT_OFF(xiaomi_touch_data_t, is_suspend) == 0x28F0, "is_suspend @28f0");
+static_assert(__XT_OFF(xiaomi_touch_data_t, suspend_work) == 0x28F8, "suspend_work @28f8");
+static_assert(__XT_OFF(xiaomi_touch_data_t, resume_work) == 0x2928, "resume_work @2928");
+static_assert(__XT_OFF(xiaomi_touch_data_t, panel_notifier_register_work) == 0x2958,
+	      "panel_work offset 0x2958");
+static_assert(__XT_OFF(xiaomi_touch_data_t, dev) == 0x29E0, "dev offset 0x29e0");
+static_assert(__XT_OFF(xiaomi_touch_data_t, disp_nb) == 0x29E8, "disp_nb offset 0x29e8");
+static_assert(__XT_OFF(xiaomi_touch_data_t, reserved_2a00) == 0x2A00, "rpc arg3 offset 0x2a00");
+static_assert(__XT_OFF(xiaomi_touch_data_t, reserved_2a04) == 0x2A04, "rpc arg4 offset 0x2a04");
+static_assert(__XT_OFF(xiaomi_touch_data_t, temp_detect_wait_queue) == 0x2A08, "temp wq @2a08");
+static_assert(__XT_OFF(xiaomi_touch_data_t, temp_detect_ready) == 0x2A20, "ready offset 0x2a20");
+static_assert(__XT_OFF(xiaomi_touch_data_t, boost_state) == 0x2A24, "boost state offset 0x2a24");
+static_assert(sizeof(((xiaomi_touch_data_t *)0)->boost_state) == 0x54, "boost state size 0x54B");
+static_assert(__XT_OFF(xiaomi_touch_driver_param_t, touch_id) == 0x000, "param touch_id @0");
+static_assert(__XT_OFF(xiaomi_touch_driver_param_t, hal_version) == 0x001, "hal_version @1");
+static_assert(__XT_OFF(xiaomi_touch_driver_param_t, limit_csv_version) == 0x081, "limit_csv @81");
+static_assert(__XT_OFF(xiaomi_touch_driver_param_t, hardware_param) == 0x0A0, "hw param @a0");
+static_assert(__XT_OFF(xiaomi_touch_driver_param_t, hardware_operation) == 0x178, "ops @178");
+static_assert(__XT_OFF(hardware_operation_t, ic_self_test) == 0x00, "ops slot0");
+static_assert(__XT_OFF(hardware_operation_t, set_mode_value) == 0x20, "ops slot4");
+static_assert(__XT_OFF(hardware_operation_t, cmd_update_func) == 0x48, "ops slot9");
+static_assert(__XT_OFF(hardware_operation_t, ic_enable_irq) == 0x50, "ops slot10");
+static_assert(__XT_OFF(hardware_operation_t, htc_ic_setModeValue) == 0xA0, "ops slot20");
+static_assert(__XT_OFF(hardware_operation_t, ic_resume_suspend) == 0xB0, "ops slot 22");
+static_assert(__XT_OFF(hardware_operation_t, ic_set_charge_state) == 0xB8,
+	      "base ops end at 0xB8 (0x178+0xB8 = 0x230)");
+static_assert(sizeof(hardware_operation_t) == 0x138, "ops = 23 base + 16 extended slots");
+static_assert(sizeof(xiaomi_touch_driver_param_t) == 0x2B0,
+	      "struct size 0x2B0");
+#undef __XT_OFF
 
 #pragma pack(1)
 typedef struct htc_ic_polldata {
@@ -343,7 +389,6 @@ int update_fod_press_status_common(int value);
 #endif
 struct class *get_xiaomi_touch_class_common(void);
 int update_palm_sensor_value_common(int value);
-int update_weak_doubletap_value(int value);
 int update_abnormal_event(u16 type, u16 code, u16 value);
 void *get_raw_data_base_common(s8 touch_id);
 void notify_raw_data_update_common(s8 touch_id);

@@ -33,7 +33,6 @@ static DEFINE_MUTEX(fod_press_status_mutex);
 #endif
 static DEFINE_MUTEX(abnormal_event_mutex);
 static DEFINE_MUTEX(palm_mutex);
-static DEFINE_MUTEX(weak_doubletap_mutex);
 
 static DEFINE_MUTEX(thp_ic_mutex);
 static DEFINE_MUTEX(thp_ic_read_data_mutex);
@@ -55,7 +54,6 @@ static int stylus_connect_status_value = 0;
 static int doze_analysis_result;
 static int is_enable_touchraw = 1;
 static int palm_value;
-static int weak_doubletap_value;
 static u64 ic_buffer_addr;
 static int touch_finger_status = 0;
 
@@ -145,16 +143,6 @@ int update_palm_sensor_value_common(int value)
 	return 0;
 }
 EXPORT_SYMBOL(update_palm_sensor_value_common);
-
-int update_weak_doubletap_value(int value)
-{
-	mutex_lock(&weak_doubletap_mutex);
-	LOG_INFO("value:%d", value);
-	weak_doubletap_value = value;
-	sysfs_notify(&xiaomi_touch_dev->kobj, NULL, "weak_doubletap_sensor");
-	mutex_unlock(&weak_doubletap_mutex);
-	return 0;
-}
 
 int update_abnormal_event(u16 type, u16 code, u16 value)
 {

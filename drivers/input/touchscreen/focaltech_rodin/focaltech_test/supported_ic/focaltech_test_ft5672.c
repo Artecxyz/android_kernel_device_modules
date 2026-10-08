@@ -22,10 +22,6 @@
 #define FT5672_REG_NOISE_DATA           0xCE
 #define FT5672_REG_NOISE_STATE          0x00
 
-#define FT5672_DBG_AB_CH       "\001" "6[FTS_TS]ab_ch:"
-#define FT5672_DBG_AB_CH_VAL   "\001" "6%2d "
-#define FT5672_DBG_NL          "\x016\n"
-
 #define FT5672_FAILBUF_PANEL_DIFFER     3
 #define FT5672_FAILBUF_RAWSHIFT_PIC     10
 #define FT5672_FAILBUF_SHORT            32
@@ -43,8 +39,11 @@ static int fts_short_test(void);
 static int fts_spi_test(void);
 static int get_cb_ft5672(int *cb_buf, int byte_num);
 static int get_noise_ft5672(struct fts_test *tdata, int *noise_data, u8 fre, u8 scan_mode, bool wp);
+static int start_scan_ft5672(void);
 static int get_null_noise(struct fts_test *tdata);
 static int ft5672_short_test(struct fts_test *tdata, bool *test_result);
+static int short_test_ch_to_all(struct fts_test *tdata, int *short_res, u8 *ab_ch,
+                                u8 *ab_ch_num, bool *ca_result);
 static int ft5672_panel_differ_test(struct fts_test *tdata, bool *test_result);
 static int ft5672_rawshift_pic_test(struct fts_test *tdata, bool *test_result, u8 pic_type);
 static int param_init_ft5672(void);
@@ -345,61 +344,83 @@ static int get_cb_ft5672(int *cb_buf, int byte_num)
     return 0;
 }
 
-static int get_noise_ft5672(struct fts_test *tdata, int *noise_data, u8 fre, u8 scan_mode, bool wp)
+static __attribute__((always_inline)) inline int start_scan_ft5672(void)
 {
+    struct fts_test *tdata = fts_ftest;
     int ret = 0;
     int retry = 0;
     int frames = tdata->ic.mc_sc.thr.basic.noise_framenum;
-    u8 state = 0;
+    u8 state = 0xc0;
+
+    ret = fts_test_write_reg(FT5672_REG_NOISE_STATE, 0xc0);
+    if (ret < 0) {
+        FTS_TEST_SAVE_ERR("write start scan mode fail\n");
+        return ret;
+    }
+
+    for (retry = 0; retry < frames; ) {
+        sys_delay(18);                                       /* 0x2a0c8 */
+        ret = fts_test_read_reg(FT5672_REG_NOISE_STATE, &state);/* 0x2a0d8 */
+        if ((ret >= 0) && (state == 0x40))                   /* 0x2a0e4 */
+            break;
+        retry++;
+        FTS_TEST_DBG("reg%x=%x,retry:%d", FT5672_REG_NOISE_STATE,
+                     state, retry);                          /* 0x2a0b0-0x2a0bc */
+    }
+    if (retry >= frames) {
+        FTS_TEST_SAVE_ERR("scan timeout\n");                 /* 0x2a150/0x2a168 */
+        return -EIO;
+    }
+
+    return 0;
+}
+
+static int get_noise_ft5672(struct fts_test *tdata, int *noise_data, u8 fre, u8 scan_mode, bool wp)
+{
+    int ret = 0;
 
     FTS_TEST_FUNC_ENTER();
-    ret = fts_test_write_reg(FT5672_REG_FRE_LIST, fre);
+    ret = fts_test_write_reg(FT5672_REG_FRE_LIST, fre);          /* 0x2a00c */
     if (ret < 0) {
         FTS_TEST_SAVE_ERR("set frequecy fail,ret=%d\n", ret);
         goto out;
     }
-    ret = wait_state_update(TEST_RETVAL_AA);
+    ret = wait_state_update(TEST_RETVAL_AA);                     /* 0x2a01c */
     if (ret < 0) {
         FTS_TEST_SAVE_ERR("wait state update fail\n");
         goto out;
     }
-    if (wp) {
-        ret = fts_test_write_reg(FT5672_REG_WP_HOLD, 0x01);
+    if (wp) {                                                    /* 0x2a028 */
+        ret = fts_test_write_reg(FT5672_REG_WP_HOLD, 0x01);      /* R0x59<-1 */
         if (ret < 0) {
-            FTS_TEST_SAVE_ERR("write 0x01 fail,ret=%d\n", ret);
+            FTS_TEST_SAVE_ERR("set 0x59 to 0x01 fail,ret=%d\n", ret);
             goto out;
         }
-        sys_delay(18);
+        sys_delay(18);                                           /* 0x2a03c */
     }
-    ret = fts_test_write_reg(FT5672_REG_SCAN_MODE, scan_mode);
+    ret = fts_test_write_reg(FT5672_REG_SCAN_MODE, scan_mode);   /* 0x2a044 R0x1B */
     if (ret < 0) {
-        FTS_TEST_SAVE_ERR("write start scan mode fail\n");
+        FTS_TEST_SAVE_ERR("set scan mode fail,ret=%d\n", ret);   /* 0x2a238 */
         goto out;
     }
-    if (!fts_ftest || !tdata->func) {
+    if (!fts_ftest || !tdata->func) {                            /* 0x2a05c/0x2a064 */
         FTS_TEST_SAVE_ERR("test/func is null\n");
+        ret = -EINVAL;
         goto out;
     }
-    for (retry = 0; retry < frames; retry++) {
-        sys_delay(18);
-        ret = fts_test_read_reg(FT5672_REG_NOISE_STATE, &state);
-        FTS_TEST_DBG("reg%x=%x,retry:%d", FT5672_REG_NOISE_STATE, state, retry);
-        if ((ret >= 0) && (state == 0x40))
-            break;
-    }
-    if (retry >= frames) {
-        FTS_TEST_SAVE_ERR("scan timeout\n");
-        ret = -ETIMEDOUT;
-        goto out;
-    }
-    ret = fts_test_write_reg(FT5672_REG_LINE_ADDR, TEST_RETVAL_AA);
+    ret = start_scan_ft5672();
     if (ret < 0) {
-        FTS_TEST_SAVE_ERR("write 0x01 fail,ret=%d\n", ret);
+        FTS_TEST_SAVE_ERR("start_scan fail,ret=%d\n", ret);      /* 0x2a454/0x2a478 */
+        goto out;
+    }
+    ret = fts_test_write_reg(FT5672_REG_LINE_ADDR, TEST_RETVAL_AA);/* 0x2a0f8 R0x01<-0xAA */
+    if (ret < 0) {
+        FTS_TEST_SAVE_ERR("write 0x01 fail,ret=%d\n", ret);      /* 0x2a354 */
         goto out;
     }
     ret = read_mass_data(FT5672_REG_NOISE_DATA, tdata->node.node_num * 2, noise_data);
     if (ret < 0) {
-        FTS_TEST_SAVE_ERR("read noise fail\n");
+        FTS_TEST_SAVE_ERR("read noise fail\n");                  /* 0x2a3b8 */
         goto out;
     }
 out:
@@ -440,16 +461,68 @@ out:
 	return ret;
 }
 
+static __attribute__((always_inline)) inline int short_test_ch_to_all(struct fts_test *tdata, int *short_res,
+                                u8 *ab_ch, u8 *ab_ch_num, bool *ca_result)
+{
+    int ret = 0;
+    int i = 0;
+    int temp = 0;
+    int min_cc = tdata->ic.mc_sc.thr.basic.short_cc;
+    int ch_num = tdata->sc_node.tx_num + tdata->sc_node.rx_num;
+    int byte_num = ch_num * 2;
+
+    FTS_TEST_DBG("short test:channel to all other\n");
+    tdata->fail_buf[FT5672_FAILBUF_SHORT].fail_num = 0;
+
+    /*get resistance data*/
+    ret = short_get_adc_data_mc(TEST_RETVAL_AA, byte_num, &short_res[0],
+                                FACTROY_REG_SHORT2_CA);
+    if (ret < 0) {
+        FTS_TEST_SAVE_ERR("get weak short data fail,ret:%d\n", ret);  /* 0x28f40 */
+        return ret;
+    }
+    *ca_result = true;
+    for (i = 0; i < ch_num; i++) {
+        temp = short_res[i];
+        if ((27 - ((temp * 32 / 2047) + 5)) == 0) {
+            short_res[i] = 50000;
+            continue;
+        }
+        short_res[i] = fts_abs(((temp * 32 / 2047 + 5) * 200) /
+                               (27 - ((temp * 32 / 2047) + 5)));
+        if (short_res[i] < min_cc) {
+            if (tdata->fail_buf[FT5672_FAILBUF_SHORT].fail_num < 1500) {
+                int n = tdata->fail_buf[FT5672_FAILBUF_SHORT].fail_num;
+                tdata->fail_buf[FT5672_FAILBUF_SHORT].node[n].tx = i;
+                tdata->fail_buf[FT5672_FAILBUF_SHORT].node[n].rx = i;
+                tdata->fail_buf[FT5672_FAILBUF_SHORT].node[n].val = short_res[i];
+                tdata->fail_buf[FT5672_FAILBUF_SHORT].node[n].min = min_cc;
+                tdata->fail_buf[FT5672_FAILBUF_SHORT].fail_num++;
+            }
+            (*ab_ch_num)++;
+            ab_ch[*ab_ch_num] = i;
+            *ca_result = false;
+        }
+    }
+    if (*ab_ch_num) {
+        print_buffer(short_res, ch_num, ch_num);
+        ab_ch[0] = *ab_ch_num;
+        pr_info("[FTS_TS]ab_ch:");                        /* 0x29118 */
+        for (i = 1; i < *ab_ch_num + 1; i++) {
+            pr_info("%2d ", ab_ch[i]);                    /* 0x29138 */
+        }
+        pr_info("\n");                                    /* 0x29164 */
+    }
+    return 0;
+}
+
 static int ft5672_short_test(struct fts_test *tdata, bool *test_result)
 {
     int ret = 0;
     int ch_num = 0;
-    int i = 0;
-    int min_cc = tdata->ic.mc_sc.thr.basic.short_cc;
-    int short_res[SC_NUM_MAX + 1] = { 0 };
     u8 ab_ch[SC_NUM_MAX + 1] = { 0 };
     u8 ab_ch_num = 0;
-    int temp = 0;
+    int short_res[SC_NUM_MAX + 1] = { 0 };
     bool ca_result = false;
 
     FTS_TEST_FUNC_ENTER();
@@ -477,51 +550,11 @@ static int ft5672_short_test(struct fts_test *tdata, bool *test_result)
         goto test_err;
     }
 
-    {
-        int byte_num = ch_num * 2;
-
-        FTS_TEST_DBG("short test:channel to all other\n");
-        tdata->fail_buf[FT5672_FAILBUF_SHORT].fail_num = 0;
-
-        /*get resistance data*/
-        ret = short_get_adc_data_mc(TEST_RETVAL_AA, byte_num, &short_res[0],
-                                    FACTROY_REG_SHORT2_CA);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("get weak short data fail,ret:%d\n", ret);
-            goto test_err;
-        }
-        ca_result = true;
-        for (i = 0; i < ch_num; i++) {
-            temp = short_res[i];
-            if ((27 - ((temp * 32 / 2047) + 5)) == 0) {
-                short_res[i] = 50000;
-                continue;
-            }
-            short_res[i] = fts_abs(((temp * 32 / 2047 + 5) * 200) /
-                                   (27 - ((temp * 32 / 2047) + 5)));
-            if (short_res[i] < min_cc) {
-                if (tdata->fail_buf[FT5672_FAILBUF_SHORT].fail_num < 1500) {
-                    int n = tdata->fail_buf[FT5672_FAILBUF_SHORT].fail_num;
-                    tdata->fail_buf[FT5672_FAILBUF_SHORT].node[n].tx = i;
-                    tdata->fail_buf[FT5672_FAILBUF_SHORT].node[n].rx = i;
-                    tdata->fail_buf[FT5672_FAILBUF_SHORT].node[n].val = short_res[i];
-                    tdata->fail_buf[FT5672_FAILBUF_SHORT].node[n].min = min_cc;
-                    tdata->fail_buf[FT5672_FAILBUF_SHORT].fail_num++;
-                }
-                ab_ch_num++;
-                ab_ch[ab_ch_num] = i;
-                ca_result = false;
-            }
-        }
-        if (ab_ch_num) {
-            print_buffer(short_res, ch_num, ch_num);
-            ab_ch[0] = ab_ch_num;
-            FTS_TEST_DBG("%s", FT5672_DBG_AB_CH);
-            for (i = 1; i < ab_ch_num + 1; i++) {
-                FTS_TEST_DBG("%s", FT5672_DBG_AB_CH_VAL);
-            }
-            FTS_TEST_DBG("%s", FT5672_DBG_NL);
-        }
+    ret = short_test_ch_to_all(tdata, short_res, ab_ch, &ab_ch_num, &ca_result);
+    if (ret < 0) {
+        FTS_TEST_SAVE_ERR("short test of channel to all fails\n");/* 0x28fb0 */
+        ca_result = false;
+        goto test_err;
     }
 
 test_err:
@@ -534,7 +567,6 @@ test_err:
     if (ca_result) {
         *test_result = true;
         FTS_TEST_SAVE_INFO("------ short test PASS\n");
-        FTS_TEST_INFO("------ short test PASS\n");
     } else {
         *test_result = false;
         FTS_TEST_SAVE_ERR("------ short test NG\n");
@@ -1043,6 +1075,7 @@ read_0x90:
 	msleep(80);
 	fts_test_read(0x90, regval, 2);
 	FTS_TEST_ERROR("read 0x90 fail!!!");
+	FTS_TEST_SAVE_ERR("------ read lockdown NG\n");
 	return -EIO;
 }
 
@@ -1099,35 +1132,32 @@ static __attribute__((always_inline)) inline bool ft5672_ex_rst_test(struct fts_
 	if (value_1 == value_3) {					/* 0x21988 cmp */
 		tmp_result = true;
 		fts_test_write_reg(0xad, value_1);			/* 0x21990/0x21998 */
-	} else {
-		tmp_result = false;
-		FTS_TEST_SAVE_ERR("value_befor = %x, value_after = %x\n",
-				  value_1, value_3);			/* 0x21a28 */
-		*test_result = false;
-		FTS_TEST_SAVE_ERR("------ RST test NG\n");		/* 0x21494 + 0x214d4 */
+		*test_result = tmp_result;
 		return tmp_result;
 	}
-	return tmp_result;
+	tmp_result = false;
+	FTS_TEST_SAVE_ERR("value_befor = %x, value_after = %x\n",
+			  value_1, value_3);
 
 out:
-	if (tmp_result) {
-		*test_result = true;
-		FTS_TEST_SAVE_INFO("------ RST test PASS\n");		/* 0x219e4 */
-	} else {
-		*test_result = false;
-		FTS_TEST_SAVE_ERR("------ RST test NG\n");		/* 0x21494 */
-	}
-	FTS_TEST_FUNC_EXIT();
+	fts_test_write_reg(0xad, value_1);				/* 0x21468 */
+	*test_result = tmp_result;
 	return tmp_result;
 }
 
-static int ft5672_rst_test(struct fts_test *tdata, bool *test_result)
+static __attribute__((always_inline)) inline int ft5672_rst_test(struct fts_test *tdata, bool *test_result)
 {
 	bool tmp_result = false;
 	int ret = 0;
 
 	ret = ft5672_ex_rst_test(tdata, &tmp_result);
-	*test_result = tmp_result;
+	if (tmp_result) {
+		*test_result = true;
+		FTS_TEST_SAVE_INFO("------ RST test PASS\n");		/* 0x219e4 */
+	} else {
+		*test_result = false;
+		FTS_TEST_SAVE_ERR("------ RST test NG\n");		/* 0x214d4 */
+	}
 	fts_test_write_reg(0x54, tdata->mapping);
 	return ret;
 }
@@ -1189,7 +1219,7 @@ static __attribute__((always_inline)) inline int scap_cb_ccbypass(struct fts_tes
 		goto restore;
 	}
 	show_data(scap_cb, false);
-	FTS_TEST_INFO("GCB RX:%d,TX:%d\n", gcb_rx, gcb_tx);
+	FTS_TEST_SAVE_INFO("GCB RX:%d,TX:%d\n", gcb_rx, gcb_tx);
 	*result = true;
 
 restore:
@@ -1297,19 +1327,15 @@ static __attribute__((always_inline)) inline int ft5672_rawdata_test(struct fts_
 				   thr->rawdata_h_min, thr->rawdata_h_max, false);/* 0x1f5ac */
 
 restore_reg:
-	ret = fts_test_write_reg(FACTORY_REG_DATA_TYPE, 0);
-	if (ret < 0)
-		FTS_TEST_SAVE_ERR("restore 0x5B fail,ret=%d\n", ret);
 	ret = fts_test_write_reg(FACTORY_REG_FRE_LIST, fre);
 	if (ret < 0)
-		FTS_TEST_SAVE_ERR("restore reg0A fail,ret=%d\n", ret);
+		FTS_TEST_SAVE_ERR("restore reg0A fail,ret=%d\n", ret);	/* 0x20350 */
 	ret = wait_state_update(TEST_RETVAL_AA);
 	if (ret < 0)
-		FTS_TEST_SAVE_ERR("wait state update fail\n");
+		FTS_TEST_SAVE_ERR("wait state update fail\n");		/* 0x203b4 */
 	ret = fts_test_write_reg(FACTORY_REG_DATA_SELECT, data_type);
 	if (ret < 0)
-		FTS_TEST_SAVE_ERR("restore data_sel fail,ret=%d\n", ret);
-	wait_state_update(TEST_RETVAL_AA);
+		FTS_TEST_SAVE_ERR("set raw type fail,ret=%d\n", ret);	/* 0x2042c */
 
 test_err:
 	fts_free(temp_rawdata);
@@ -1902,7 +1928,7 @@ static int start_test_ft5672(void)
 	}
 	/* 10) bit8 rst_test */
 	if (true == test_item->rst_test) {				/* 0x211dc */
-		ret = ft5672_ex_rst_test(tdata, &temp_result);
+		ret = ft5672_rst_test(tdata, &temp_result);
 		if ((ret < 0) || (false == temp_result)) {
 			tdata->item_fail_flag |= 0x80;			/* 0x214d8 */
 		}
@@ -1915,18 +1941,10 @@ static int start_test_ft5672(void)
 	}
 
 	ret = fts_test_write_reg(FACTORY_REG_NOMAPPING, tdata->mapping);/* 0x21510 (0x54) */
-	fts_test_write_reg(0xfc, 0xaa);					/* 0x21534 */
-	msleep(5);
-	fts_test_write_reg(0xfc, 0x55);					/* 0x21550 */
-	msleep(80);
-	fts_test_read(0x90, &tdata->lockdown_info[0], 2);		/* [TODO-VERIFY] */
 	ft5672_read_lockdown();
-
-	u8 tmp[32] = { 0 };
 	fts_test_write_command(0x07);
 	msleep(200);						/* 0x2181c */
 	enter_factory_mode();						/* 0x21828 */
-	(void)tmp;
 	FTS_TEST_INFO("============Test result: 0x%x", tdata->item_fail_flag);/*0x21838*/
 	test_result = (tdata->item_fail_flag == 0);			/* 0x21860 cset eq */
 	FTS_TEST_FUNC_EXIT();						/* 0x2184c */
@@ -1943,6 +1961,7 @@ static void save_data_ft5672(char *buf, int *data_length)
 	int *tmp_data = NULL;
 	int line_num = 11;
 	int i = 0;
+	int j = 0;
 	u8 tx = tdata->node.tx_num;
 	u8 rx = tdata->node.rx_num;
 	u8 sc_rx = (tdata->sc_node.tx_num > tdata->sc_node.rx_num) ?
@@ -2135,7 +2154,7 @@ static void save_data_ft5672(char *buf, int *data_length)
 				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
 		}
 		cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,\n",
-				tdata->null_noise_max);
+				tdata->null_noise_value);
 	}
 	if (true == test_item->scap_rawdata_test && tdata->item4_data) {
 		tmp_cnt = 0;
@@ -2303,13 +2322,359 @@ static void save_data_ft5672(char *buf, int *data_length)
 			}
 		}
 	}
+#define SAVE_REC_ROW(arr) do {						\
+		for (i = 0; i < tdata->node.node_num; i++) {		\
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,	\
+					"%d,", (arr)[i]);		\
+			if (((i + 1) % tdata->node.rx_num) == 0)	\
+				cnt += snprintf(buf + cnt,		\
+						CSV_BUFFER_LEN - cnt, "\n");\
+		}							\
+	} while (0)
+#define SAVE_FAIL_NODE(fb) do {						\
+		if (tdata->fail_buf[fb].fail_num >= 1) {		\
+			struct fts_test_fail_node *nd =			\
+				&tdata->fail_buf[fb].node[0];		\
+			for (i = 0; i < tdata->fail_buf[fb].fail_num; i++, nd++) {\
+				BUG_ON(i >= FTS_TEST_FAIL_NODE_MAX);	\
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,\
+					"test fail  node(%4d  %4d)=%5d  range=(%5d  %5d)\n",\
+					nd->tx, nd->rx, nd->val, nd->min, nd->max);\
+			}						\
+		}							\
+	} while (0)
+#define SAVE_FAIL_CH(fb) do {						\
+		if (tdata->fail_buf[fb].fail_num >= 1) {		\
+			struct fts_test_fail_node *nd =			\
+				&tdata->fail_buf[fb].node[0];		\
+			for (i = 0; i < tdata->fail_buf[fb].fail_num; i++, nd++) {\
+				BUG_ON(i >= FTS_TEST_FAIL_NODE_MAX);	\
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,\
+					"test fail  CH%d=%5d  range=(%5d  %5d)\n",\
+					nd->tx, nd->val, nd->min, nd->max);\
+			}						\
+		}							\
+	} while (0)
+
+	if (true == test_item->rawdata_uniformity_test && tdata->item2_data) {
+		cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"RawdataUniformityDataRecord\n");	/* 0x26a18 */
+		tmp_cnt = 0;
+		if (thr->basic.uniformity_check_tx) {			/* 0x26a24 */
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"Txlinearity max=%d min=%d\n",
+					tdata->tx_linearity_result_max,
+					tdata->tx_linearity_result_min);/*0x1168/0x116c*/
+			SAVE_REC_ROW(tdata->item2_data + tmp_cnt);
+			SAVE_FAIL_NODE(1);				/* 0x26ad0 */
+			tmp_cnt += tdata->node.node_num;
+		}
+		if (thr->basic.uniformity_check_rx) {			/* 0x26b38 */
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"Rxlinearity max=%d min=%d\n",
+					tdata->rx_linearity_result_max,
+					tdata->rx_linearity_result_min);/*0x1170/0x1174*/
+			SAVE_REC_ROW(tdata->item2_data + tmp_cnt);
+			SAVE_FAIL_NODE(2);				/* 0x26bf4 */
+			tmp_cnt += tdata->node.node_num;
+		}
+		if (tdata->uniformity_min_max_value < thr->basic.uniformity_min_max_hole) {
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"test fail  min_max out of range  thr=%4d  current_value=%4d\n",
+				thr->basic.uniformity_min_max_hole,
+				tdata->uniformity_min_max_value);	/* 0x26c58-0x26c78 */
+		}
+	}
+	if (true == test_item->panel_differ_test && tdata->item5_data) {	/* 0x26c80 */
+		cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"PanelDiffRecord max=%d min=%d\n",
+				tdata->panel_differ_max,
+				tdata->panel_differ_min);		/* 0x26ca4 */
+		SAVE_REC_ROW(tdata->item5_data);
+		SAVE_FAIL_NODE(3);					/* 0x26d38 */
+	}
+	if (true == test_item->noise_test && tdata->item6_data) {		/* 0x26d94 */
+		cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"NoiseRecord max=%d min=%d\n",
+				tdata->noise_result_max,
+				tdata->noise_result_min);		/* 0x26db8 */
+		SAVE_REC_ROW(tdata->item6_data);
+		cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,\n",
+				tdata->null_noise_value);		/* 0x26e48 [x20+0xe8] */
+		SAVE_FAIL_NODE(8);					/* 0x26e68 */
+	}
+	if (true == test_item->auxiliary_freq_noise_test && tdata->item7_data) {/*0x26ec8*/
+		int *af_fre[6] = {
+			&thr->basic.auxiliary_fre_noise_test_fre0,
+			&thr->basic.auxiliary_fre_noise_test_fre1,
+			&thr->basic.auxiliary_fre_noise_test_fre2,
+			&thr->basic.auxiliary_fre_noise_test_fre3,
+			&thr->basic.auxiliary_fre_noise_test_fre4,
+			&thr->basic.auxiliary_fre_noise_test_fre5,
+		};
+
+		for (i = 0; i < 6; i++) {
+			if (*af_fre[i] == 0)
+				continue;
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"AuxiliaryFreq[%d]NoiseRecord max=%d min=%d\n",
+				i, tdata->aux_noise_max[i],
+				tdata->aux_noise_min[i]);	/* 0x26f9c */
+			for (j = 0; j < tdata->node.node_num; j++) {
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"%d,", tdata->item7_data[i * tdata->node.node_num + j]);
+				if (((j + 1) % tdata->node.rx_num) == 0)
+					cnt += snprintf(buf + cnt,
+							CSV_BUFFER_LEN - cnt, "\n");
+			}
+			SAVE_FAIL_NODE(11 + i);				/* 0x27034 */
+		}
+	}
+	if (true == test_item->scap_rawdata_test && tdata->item4_data) {/* 0x270a0 */
+		tmp_cnt = 0;
+		cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"ScapRawdataRecord\n");			/* 0x270bc */
+		if (tdata->csv_item_scb & 0x01) {			/* 0x270cc */
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"ScapRawdataOn max=%d min=%d\n",
+				tdata->scap_rawdata_on_result_max,
+				tdata->scap_rawdata_on_result_min);/*0x1188/0x118c*/
+			for (i = 0; i < tdata->sc_node.rx_num; i++)
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+						"%d,", tdata->item4_data[tmp_cnt + i]);
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+			for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+						"%d,", tdata->item4_data[tmp_cnt + i]);
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+			SAVE_FAIL_CH(6);				/* 0x271b8 */
+			tmp_cnt += tdata->sc_node.node_num;
+		}
+		if (tdata->csv_item_scb & 0x02) {			/* 0x27218 */
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"ScapRawdataOff max=%d min=%d\n",
+				tdata->scap_rawdata_off_result_max,
+				tdata->scap_rawdata_off_result_min);/*0x1190/0x1194*/
+			for (i = 0; i < tdata->sc_node.rx_num; i++)
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+						"%d,", tdata->item4_data[tmp_cnt + i]);
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+			for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+						"%d,", tdata->item4_data[tmp_cnt + i]);
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+			SAVE_FAIL_CH(7);				/* 0x27308 */
+			tmp_cnt += tdata->sc_node.node_num;
+		}
+		if (tdata->csv_item_scb & 0x04) {
+			for (i = 0; i < tdata->sc_node.rx_num; i++)
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+						"%d,", tdata->item4_data[tmp_cnt + i]);
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+			for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+						"%d,", tdata->item4_data[tmp_cnt + i]);
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+		}
+	}
+	if (true == test_item->scap_cb_test && tdata->item3_data) {	/* 0x27428 */
+		tmp_cnt = 0;
+		cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"ScapCBRecord\n");			/* 0x27440 */
+		if (tdata->csv_item_sraw & 0x01) {			/* 0x2744c */
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"ScapCBOn max=%d min=%d\n",
+				tdata->scap_cb_on_result_max,
+				tdata->scap_cb_on_result_min);		/*0x1178/0x117c*/
+			for (i = 0; i < tdata->sc_node.rx_num; i++)
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+						"%d,", tdata->item3_data[tmp_cnt + i]);
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+			for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+						"%d,", tdata->item3_data[tmp_cnt + i]);
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+			SAVE_FAIL_CH(4);				/* 0x27538 */
+			tmp_cnt += tdata->sc_node.node_num;
+		}
+		if (tdata->csv_item_sraw & 0x02) {			/* 0x275a4 */
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"ScapCBOff max=%d min=%d\n",
+				tdata->scap_cb_off_result_max,
+				tdata->scap_cb_off_result_min);		/*0x1180/0x1184*/
+			for (i = 0; i < tdata->sc_node.rx_num; i++)
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+						"%d,", tdata->item3_data[tmp_cnt + i]);
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+			for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+						"%d,", tdata->item3_data[tmp_cnt + i]);
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+			SAVE_FAIL_CH(5);				/* 0x27694 */
+			tmp_cnt += tdata->sc_node.node_num;
+		}
+		if (tdata->csv_item_sraw & 0x04) {
+			for (i = 0; i < tdata->sc_node.rx_num; i++)
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+						"%d,", tdata->item3_data[tmp_cnt + i]);
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+			for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+						"%d,", tdata->item3_data[tmp_cnt + i]);
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+		}
+	}
+	if (true == test_item->jump_freq_noise_test && tdata->item8_data) {/* 0x277b8 */
+		for (i = 0; i < 15; i++) {
+			if (!(tdata->jump_fre_noise_item_mask & (1 << i)))
+				continue;
+			switch (i) {
+			case 0:
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[0->1]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[0], tdata->jump_fre_noise_min[0]);
+				break;
+			case 1:
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[0->2]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[1], tdata->jump_fre_noise_min[1]);
+				break;
+			case 2:
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[0->3]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[2], tdata->jump_fre_noise_min[2]);
+				break;
+			case 3:
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[0->4]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[3], tdata->jump_fre_noise_min[3]);
+				break;
+			case 4:
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[0->5]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[4], tdata->jump_fre_noise_min[4]);
+				break;
+			case 5:
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[1->2]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[5], tdata->jump_fre_noise_min[5]);
+				break;
+			case 6:
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[1->3]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[6], tdata->jump_fre_noise_min[6]);
+				break;
+			case 7:
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[1->4]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[7], tdata->jump_fre_noise_min[7]);
+				break;
+			case 8:
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[1->5]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[8], tdata->jump_fre_noise_min[8]);
+				break;
+			case 9:
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[2->3]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[9], tdata->jump_fre_noise_min[9]);
+				break;
+			case 10:
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[2->4]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[10], tdata->jump_fre_noise_min[10]);
+				break;
+			case 11:
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[2->5]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[11], tdata->jump_fre_noise_min[11]);
+				break;
+			case 12:
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[3->4]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[12], tdata->jump_fre_noise_min[12]);
+				break;
+			case 13:
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[3->5]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[13], tdata->jump_fre_noise_min[13]);
+				break;
+			default:	/* case 14 */
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"JumpFreqNoise[4->5]Record max=%d min=%d\n",
+					tdata->jump_fre_noise_max[14], tdata->jump_fre_noise_min[14]);
+				break;
+			}
+			for (j = 0; j < tdata->node.node_num; j++) {
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"%d,", tdata->item8_data[i * tdata->node.node_num + j]);
+				if (((j + 1) % tdata->node.rx_num) == 0)
+					cnt += snprintf(buf + cnt,
+							CSV_BUFFER_LEN - cnt, "\n");
+			}
+			SAVE_FAIL_NODE(17 + i);				/* 0x279fc */
+		}
+	}
+	if (thr->basic.rawshift_pic == 1) {				/* 0x27a68 [x20+0x290] */
+		cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"RawshiftPicRecord\n");			/* 0x27a7c */
+		if (tdata->rawshift_result_mask & 0x01) {		/* 0x27a88 [x20+0xd0] */
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"RawshiftPic white max=%d min=%d\n",
+				tdata->rawshift_white_max,
+				tdata->rawshift_white_min);	/*0x12ac/0x12b0*/
+			SAVE_REC_ROW(tdata->rawshift_pic_white_data);/*0x127a34*/
+		}
+		if (tdata->rawshift_result_mask & 0x02) {		/* 0x27b30 */
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"RawshiftPic black max=%d min=%d\n",
+				tdata->rawshift_black_max,
+				tdata->rawshift_black_min);	/*0x12a4/0x12a8*/
+			SAVE_REC_ROW(tdata->rawshift_pic_black_data);/*0x12d7f4*/
+		}
+		if (tdata->rawshift_result_mask & 0x04) {		/* 0x27bdc */
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"RawshiftPic max=%d min=%d\n",
+				tdata->rawshift_pic_differ_max,
+				tdata->rawshift_pic_differ_min);/*0x12b4/0x12b8*/
+			SAVE_REC_ROW(tdata->rawshift_pic_differ_data);/*0x1335b4*/
+			SAVE_FAIL_NODE(10);				/* 0x27c80 fail[10] */
+		}
+	}
+	if (true == test_item->short_test) {				/* 0x27ce4 test_item bit4 */
+		cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+				"ShortTestRecord\n");			/* 0x27cf8 */
+		if (tdata->fail_buf[32].fail_num >= 1) {		/* 0xeb940 */
+			struct fts_test_fail_node *nd =
+				&tdata->fail_buf[32].node[0];
+
+			for (i = 0; i < tdata->fail_buf[32].fail_num; i++, nd++) {
+				BUG_ON(i >= FTS_TEST_FAIL_NODE_MAX);
+				cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
+					"test fail  ch%4d=%5d < min=(%5d)\n",
+					nd->tx, nd->val, nd->min);/* 0x27d24 */
+			}
+		}
+	}
+#undef SAVE_REC_ROW
+#undef SAVE_FAIL_NODE
+#undef SAVE_FAIL_CH
 
 	cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt,
 			(tdata->item_fail_flag == 0) ? "test_result:[PASS]" : "test_result:[Failure]");
-	if (tdata->item_fail_flag & 0x1)
-		cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "-0F");
-	else
-		cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "-0P");
+	{
+		static const char *const ft5672_fp_str[10][2] = {
+			{ "-0P", "-0F" }, { "-1P", "-1F" }, { "-2P", "-2F" },
+			{ "-3P", "-3F" }, { "-4P", "-4F" }, { "-5P", "-5F" },
+			{ "-6P", "-6F" }, { "-7P", "-7F" }, { "-8P", "-8F" },
+			{ "-9P", "-9F" },
+		};
+
+		for (i = 0; i < 10; i++) {
+			cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s",
+					ft5672_fp_str[i][(tdata->item_fail_flag >> i) & 0x1]);
+		}
+	}
 
 	*data_length = cnt;						/* 0x27f48 */
 	free_item_data(tdata);						/* 0x27f5c */

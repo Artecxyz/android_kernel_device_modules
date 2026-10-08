@@ -181,6 +181,7 @@ extern struct scp_tp_params fts_scp_tp_param;   /* focaltech_scp_tp.c */
 int fts_scp_tp_init(void);
 void fts_scp_tp_exit(void);
 int fts_scp_tp_switch(u32 mode);
+int fts_htc_set_double_scan(u8 value);
 int fts_gesture_10diff_reg_write(u8 value);
 extern int fts_scp_tp_ipi_send(u32 arg0, u32 arg1, u32 arg2, u32 arg3);
 extern bool fts_scp_tp_mistouch_close;
@@ -453,7 +454,6 @@ struct fts_ts_data {
         bool suspended;
         bool fw_loading;
         bool irq_disabled;
-        bool irq_wake;
         bool power_disabled;
         bool glove_mode;
         bool cover_mode;
@@ -563,6 +563,36 @@ _Static_assert(__builtin_offsetof(struct fts_ts_data, ic_info) == 0x40,
                "_b582-INTA ic_info@0x40 (blob fts_get_ic_information 0x40/0x44/0x4c)");
 _Static_assert(__builtin_offsetof(struct fts_ts_data, irq) == 0x2a8,
                "_b582-INTA irq@0x2a8 (blob fts_ts_remove 0x8b8c free_irq)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pm_completion) == 0x2b8,
+               "_b583-FTS pm_completion@0x2b8 (blob fts_ts_probe 0x8890 str wzr)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, pm_suspend) == 0x2d8,
+               "_b583-FTS pm_suspend@0x2d8 (blob fts_update_touchmode_data ldrb [x19,#0x2d8])");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, suspended) == 0x2d9,
+               "_b583-FTS suspended@0x2d9 (blob fts_fod_recovery ldrb [x8,#0x2d9])");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, fw_loading) == 0x2da,
+               "_b583-FTS fw_loading@0x2da (blob fts_fwupg_work strb)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, irq_disabled) == 0x2db,
+               "_b583-FTS irq_disabled@0x2db (blob fts_irq_disable/enable ldrb+strb)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, power_disabled) == 0x2dc,
+               "_b583-FTS power_disabled@0x2dc (blob fts_power_source_ctrl+simplify)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, glove_mode) == 0x2dd,
+               "_b583-FTS glove_mode@0x2dd (blob fts_glove_mode_show/store)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, cover_mode) == 0x2de,
+               "_b583-FTS cover_mode@0x2de (blob fts_cover_mode_store/ex_mode_recovery)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, charger_mode) == 0x2df,
+               "_b583-FTS charger_mode@0x2df (blob fts_charger_mode_store/ex_mode_init)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, touch_analysis_support) == 0x2e0,
+               "touch_analysis_support@0x2e0");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, prc_support) == 0x2e1,
+               "_b583-FTS prc_support@0x2e1 (blob fts_prc_show/store/point_report_check_init)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, prc_mode) == 0x2e2,
+               "_b583-FTS prc_mode@0x2e2 (blob fts_prc_queue_work ldrb+strb)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, esd_support) == 0x2e3,
+               "_b583-FTS esd_support@0x2e3 (blob fts_esdcheck_*)");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, gesture_support) == 0x2e4,
+               "_b583-FTS gesture_support@0x2e4 (blob fts_gesture_readdata ldrb [x0,#0x2e4])");
+_Static_assert(__builtin_offsetof(struct fts_ts_data, gesture_bmode) == 0x2e5,
+               "_b583-FTS gesture_bmode@0x2e5 (blob fts_gesture_bm_show/store)");
 
 enum GESTURE_MODE_TYPE {
 	GESTURE_DOUBLETAP,

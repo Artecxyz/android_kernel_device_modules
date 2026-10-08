@@ -23,24 +23,19 @@
 
 #define PROC_COUNT_FOR_PANEL	(4)
 #define DUMP_DATA_BUF_SIZE		(PAGE_SIZE * 3)
-#define NORMAL_DATA_BUF_SIZE	(350)
-
-typedef struct xiaomi_touch_proc_data {
-	xiaomi_touch_driver_param_t *xiaomi_touch_driver_param;
-	long tp_proc_result_length;
-	u8 *tp_proc_result_buf;
-} xiaomi_touch_proc_data_t;
+#define NORMAL_DATA_BUF_SIZE	(320)
 
 static struct proc_dir_entry *tp_pde[MAX_TOUCH_PANEL_COUNT][PROC_COUNT_FOR_PANEL];
 static int self_test_result[MAX_TOUCH_PANEL_COUNT];
 static struct mutex tp_proc_mutex[MAX_TOUCH_PANEL_COUNT];
+static u8 *tp_proc_result_buf[MAX_TOUCH_PANEL_COUNT];
+static long tp_proc_result_length[MAX_TOUCH_PANEL_COUNT];
 
 static int proc_open(struct inode *inode, struct file *file)
 {
 	xiaomi_touch_driver_param_t *xiaomi_touch_driver_param = (xiaomi_touch_driver_param_t *)pde_data(inode);
 	char *name = file->f_path.dentry->d_iname;
 	s8 touch_id = -1;
-	xiaomi_touch_proc_data_t *xiaomi_touch_proc_data = NULL;
 
 	if (!xiaomi_touch_driver_param)
 		return -EFAULT;
@@ -50,44 +45,34 @@ static int proc_open(struct inode *inode, struct file *file)
 		return -EFAULT;
 
 	mutex_lock(&tp_proc_mutex[touch_id]);
-	xiaomi_touch_proc_data = kvzalloc_retry(sizeof(xiaomi_touch_proc_data_t), 3);
-	if (!xiaomi_touch_proc_data) {
-		LOG_ERROR("alloc tp proc data memory failed");
-		mutex_unlock(&tp_proc_mutex[touch_id]);
-		return -EFAULT;
-	}
+	file->private_data = xiaomi_touch_driver_param;
 
-	/* change private data */
-	xiaomi_touch_proc_data->xiaomi_touch_driver_param = xiaomi_touch_driver_param;
-	xiaomi_touch_proc_data->tp_proc_result_length = 0;
-	file->private_data = xiaomi_touch_proc_data;
-	
 	if (!strncmp("tp_data_dump", name, 12)) {
 		LOG_DEBUG("alloc dump data memory");
-		xiaomi_touch_proc_data->tp_proc_result_buf = kvzalloc_retry(DUMP_DATA_BUF_SIZE, 3);
-		if (!xiaomi_touch_proc_data->tp_proc_result_buf) {
+		tp_proc_result_buf[touch_id] = kvzalloc_retry(DUMP_DATA_BUF_SIZE, 3);
+		if (!tp_proc_result_buf[touch_id]) {
 			LOG_ERROR("alloc tp proc dump memory failed");
 			mutex_unlock(&tp_proc_mutex[touch_id]);
 			return -1;
 		}
 	} else {
 		LOG_DEBUG("alloc proc data memory");
-		xiaomi_touch_proc_data->tp_proc_result_buf = kvzalloc_retry(NORMAL_DATA_BUF_SIZE, 3);
-		if (!xiaomi_touch_proc_data->tp_proc_result_buf) {
+		tp_proc_result_buf[touch_id] = kvzalloc_retry(NORMAL_DATA_BUF_SIZE, 3);
+		if (!tp_proc_result_buf[touch_id]) {
 			LOG_ERROR("alloc tp proc data memory failed");
 			mutex_unlock(&tp_proc_mutex[touch_id]);
 			return -1;
 		}
 	}
 
+	tp_proc_result_length[touch_id] = 0;
 	LOG_DEBUG("open %s", name);
 	return 0;
 }
 
 static int proc_release(struct inode *inode, struct file *file)
 {
-	xiaomi_touch_proc_data_t *xiaomi_touch_proc_data = (xiaomi_touch_proc_data_t *)file->private_data;
-	xiaomi_touch_driver_param_t *xiaomi_touch_driver_param = xiaomi_touch_proc_data->xiaomi_touch_driver_param;
+	xiaomi_touch_driver_param_t *xiaomi_touch_driver_param = (xiaomi_touch_driver_param_t *)file->private_data;
 	char *name = file->f_path.dentry->d_iname;
 	s8 touch_id = -1;
 
@@ -98,11 +83,12 @@ static int proc_release(struct inode *inode, struct file *file)
 	if (IS_TOUCH_ID_INVALID(touch_id))
 		return -EFAULT;
 
-	if (xiaomi_touch_proc_data->tp_proc_result_buf) {
+	if (tp_proc_result_buf[touch_id]) {
 		LOG_DEBUG("free proc data buf memory");
-		kvzalloc_free(xiaomi_touch_proc_data->tp_proc_result_buf);
-		xiaomi_touch_proc_data->tp_proc_result_buf = NULL;
+		kvzalloc_free(tp_proc_result_buf[touch_id]);
+		tp_proc_result_buf[touch_id] = NULL;
 	}
+	tp_proc_result_length[touch_id] = 0;
 
 	LOG_DEBUG("release %s", name);
 	mutex_unlock(&tp_proc_mutex[touch_id]);
@@ -111,8 +97,7 @@ static int proc_release(struct inode *inode, struct file *file)
 
 static ssize_t proc_tp_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 {
-	xiaomi_touch_proc_data_t *xiaomi_touch_proc_data = (xiaomi_touch_proc_data_t *)file->private_data;
-	xiaomi_touch_driver_param_t *xiaomi_touch_driver_param = xiaomi_touch_proc_data->xiaomi_touch_driver_param;
+	xiaomi_touch_driver_param_t *xiaomi_touch_driver_param = (xiaomi_touch_driver_param_t *)file->private_data;
 	char *name = file->f_path.dentry->d_iname;
 	int valid_length;
 	s8 touch_id = -1;
@@ -127,7 +112,7 @@ static ssize_t proc_tp_read(struct file *file, char __user *buf, size_t count, l
 		return -EFAULT;
 
 	LOG_DEBUG("*pos is %lld", *pos);
-	if (*pos && *pos >= xiaomi_touch_proc_data->tp_proc_result_length) {
+	if (*pos && *pos >= tp_proc_result_length[touch_id]) {
 		return 0;
 	}
 
@@ -140,41 +125,41 @@ static ssize_t proc_tp_read(struct file *file, char __user *buf, size_t count, l
 		LOG_DEBUG("read tp_fw_version");
 		if (xiaomi_touch_driver_param->hardware_operation.ic_get_fw_version)
 			xiaomi_touch_driver_param->hardware_operation.ic_get_fw_version(xiaomi_touch_driver_param->hardware_param.fw_version);
-		n += snprintf(xiaomi_touch_proc_data->tp_proc_result_buf + n, NORMAL_DATA_BUF_SIZE - n, "fw version: %s\n", xiaomi_touch_driver_param->hardware_param.fw_version);
-		n += snprintf(xiaomi_touch_proc_data->tp_proc_result_buf + n, NORMAL_DATA_BUF_SIZE - n, "driver version: %s\n", xiaomi_touch_driver_param->hardware_param.driver_version);
-		n += snprintf(xiaomi_touch_proc_data->tp_proc_result_buf + n, NORMAL_DATA_BUF_SIZE - n, "hal version: %s\n", xiaomi_touch_driver_param->hal_version);
-		n += snprintf(xiaomi_touch_proc_data->tp_proc_result_buf + n, NORMAL_DATA_BUF_SIZE - n, "xiaomi-touch version: %s\n", XIAOMI_TOUCH_VERSION);
-		xiaomi_touch_proc_data->tp_proc_result_length = n;
+		n += snprintf(tp_proc_result_buf[touch_id] + n, NORMAL_DATA_BUF_SIZE - n, "fw version: %s\n", xiaomi_touch_driver_param->hardware_param.fw_version);
+		n += snprintf(tp_proc_result_buf[touch_id] + n, NORMAL_DATA_BUF_SIZE - n, "driver version: %s\n", xiaomi_touch_driver_param->hardware_param.driver_version);
+		n += snprintf(tp_proc_result_buf[touch_id] + n, NORMAL_DATA_BUF_SIZE - n, "hal version: %s\n", xiaomi_touch_driver_param->hal_version);
+		n += snprintf(tp_proc_result_buf[touch_id] + n, NORMAL_DATA_BUF_SIZE - n, "xiaomi-touch version: %s\n", XIAOMI_TOUCH_VERSION);
+		tp_proc_result_length[touch_id] = n;
 	} else if (!strncmp("tp_lockdown_info", name, 16)) {
 		u8 *lockdown_info = xiaomi_touch_driver_param->hardware_param.lockdown_info;
 		LOG_DEBUG("read tp_lockdown_info");
 		if (xiaomi_touch_driver_param->hardware_operation.ic_get_lockdown_info) {
 			ret = xiaomi_touch_driver_param->hardware_operation.ic_get_lockdown_info(lockdown_info);
-			n = snprintf(xiaomi_touch_proc_data->tp_proc_result_buf + n, NORMAL_DATA_BUF_SIZE - n,
+			n = snprintf(tp_proc_result_buf[touch_id] + n, NORMAL_DATA_BUF_SIZE - n,
 					"0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X\n",
 					lockdown_info[0], lockdown_info[1], lockdown_info[2], lockdown_info[3],
 					lockdown_info[4], lockdown_info[5], lockdown_info[6], lockdown_info[7]);
 		} else {
-			n = snprintf(xiaomi_touch_proc_data->tp_proc_result_buf + n, NORMAL_DATA_BUF_SIZE - n, "null");
+			n = snprintf(tp_proc_result_buf[touch_id] + n, NORMAL_DATA_BUF_SIZE - n, "null");
 		}
-		xiaomi_touch_proc_data->tp_proc_result_length = n;
+		tp_proc_result_length[touch_id] = n;
 	} else if (!strncmp("tp_selftest", name, 11)) {
 		LOG_INFO("read tp_selftest result %d", self_test_result[touch_id]);
-		n = snprintf(xiaomi_touch_proc_data->tp_proc_result_buf + n, NORMAL_DATA_BUF_SIZE - n, "%d\n", self_test_result[touch_id]);
-		xiaomi_touch_proc_data->tp_proc_result_length = n;
+		n = snprintf(tp_proc_result_buf[touch_id] + n, NORMAL_DATA_BUF_SIZE - n, "%d\n", self_test_result[touch_id]);
+		tp_proc_result_length[touch_id] = n;
 	} else if (!strncmp("tp_data_dump", name, 12)) {
 		LOG_DEBUG("read tp_data_dump");
 		if (xiaomi_touch_driver_param->hardware_operation.ic_data_collect)
-			xiaomi_touch_driver_param->hardware_operation.ic_data_collect(xiaomi_touch_proc_data->tp_proc_result_buf, &n);
-		xiaomi_touch_proc_data->tp_proc_result_length = n;
+			xiaomi_touch_driver_param->hardware_operation.ic_data_collect(tp_proc_result_buf[touch_id], &n);
+		tp_proc_result_length[touch_id] = n;
 	}
 
 copy_data_to_user:
 
-	valid_length = xiaomi_touch_proc_data->tp_proc_result_length - *pos;
+	valid_length = tp_proc_result_length[touch_id] - *pos;
 	valid_length = valid_length < count ? valid_length : count;
-	LOG_DEBUG("result length %ld, valid length %d, count %zu", xiaomi_touch_proc_data->tp_proc_result_length, valid_length, count);
-	if (valid_length && (ret = copy_to_user(buf, xiaomi_touch_proc_data->tp_proc_result_buf + *pos, valid_length))) {
+	LOG_DEBUG("result length %ld, valid length %d, count %zu", tp_proc_result_length[touch_id], valid_length, count);
+	if (valid_length && (ret = copy_to_user(buf, tp_proc_result_buf[touch_id] + *pos, valid_length))) {
 		LOG_ERROR("copy result to user failed, result is %d", ret);
 		return -EFAULT;
 	}
@@ -184,8 +169,7 @@ copy_data_to_user:
 
 static ssize_t proc_tp_write(struct file *file, const char __user *buf, size_t count, loff_t *pos)
 {
-	xiaomi_touch_proc_data_t *xiaomi_touch_proc_data = (xiaomi_touch_proc_data_t *)file->private_data;
-	xiaomi_touch_driver_param_t *xiaomi_touch_driver_param = xiaomi_touch_proc_data->xiaomi_touch_driver_param;
+	xiaomi_touch_driver_param_t *xiaomi_touch_driver_param = (xiaomi_touch_driver_param_t *)file->private_data;
 	char *name = file->f_path.dentry->d_iname;
 	s8 touch_id = -1;
 

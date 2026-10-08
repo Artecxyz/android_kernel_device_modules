@@ -29,47 +29,42 @@ extern xiaomi_touch_t xiaomi_touch;
 	do { if (current_log_level >= 5) printk(KERN_INFO "[MI_TP_V][%s:%d]: " fmt, \
 	     __func__, __LINE__, ##args); } while (0)
 
-struct xiaomi_touch_irq_boost {
-	u8  unobserved_low[0x2a24];
-	u8  enable;                      /* 0x2A24 */
-	u8  normal_boost_support;        /* 0x2A25 */
-	u8  game_boost_support;          /* 0x2A26 */
-	u8  need_boost;                  /* 0x2A27 */
-	u8  cpu_mask_valid;              /* 0x2A28 */
-	u8  cpu_mask_applied;            /* 0x2A29 */
-	u8  boosting;                    /* 0x2A2A */
-	u8  pad_2a2b;                    /* 0x2A2B */
-	int count;                       /* 0x2A2C */
-	int normal_freq_num;             /* 0x2A30 */
-	int game_freq_num;               /* 0x2A34 */
-	int policy_num;                  /* 0x2A38 */
-	u32 pad_2a3c;                    /* 0x2A3C */
-	u32 *freq;                       /* 0x2A40 */
-	u32 *normal_freq;                /* 0x2A48 */
-	u32 *game_freq;                  /* 0x2A50 */
-	struct cpumask *cpu_mask;        /* 0x2A58 */
-	struct cpumask cpu_mask_normal;  /* 0x2A60 */
-	struct cpumask cpu_mask_game;    /* 0x2A68 */
-	struct freq_qos_request *qos;    /* 0x2A70 */
-}; /* sizeof == 0x2A78 */
+struct __packed __aligned(4) xiaomi_touch_irq_boost {
+	u8  enable;
+	u8  normal_boost_support;        /* +0x2A25 */
+	u8  game_boost_support;          /* +0x2A26 */
+	u8  need_boost;                  /* +0x2A27 */
+	u8  cpu_mask_valid;              /* +0x2A28 */
+	u8  cpu_mask_applied;            /* +0x2A29 */
+	u8  boosting;                    /* +0x2A2A */
+	u8  pad_2a2b;                    /* +0x2A2B */
+	int count;                       /* +0x2A2C */
+	int normal_freq_num;             /* +0x2A30 */
+	int game_freq_num;               /* +0x2A34 */
+	int policy_num;                  /* +0x2A38 */
+	u32 pad_2a3c;                    /* +0x2A3C */
+	u32 *freq;                       /* +0x2A40 */
+	u32 *normal_freq;                /* +0x2A48 */
+	u32 *game_freq;                  /* +0x2A50 */
+	struct cpumask *cpu_mask;        /* +0x2A58 */
+	struct cpumask cpu_mask_normal;  /* +0x2A60 */
+	struct cpumask cpu_mask_game;    /* +0x2A68 */
+	struct freq_qos_request *qos;    /* +0x2A70 */
+};
 
-static struct xiaomi_touch_irq_boost xiaomi_touch_irq_slot[MAX_TOUCH_PANEL_COUNT];
-
-static_assert(sizeof(struct xiaomi_touch_irq_boost) == 0x2a78);
+static_assert(sizeof(struct xiaomi_touch_irq_boost) == 0x54);
+static_assert(offsetof(xiaomi_touch_data_t, boost_state) == 0x2A24,
+	      "boost view must start at +0x2A24");
+static_assert(sizeof(xiaomi_touch_data_t) == offsetof(xiaomi_touch_data_t, boost_state) + 0x54,
+	      "boost view must end at 0x2A78");
 
 struct xiaomi_touch_irq_boost *get_xiaomi_touch_boost_data(int id)
 {
-	if ((id & 0xff) >= MAX_TOUCH_PANEL_COUNT) {
-		if (current_log_level)
-			TOUCH_ERR("touch id %d hasn't select, return!", id);
+	xiaomi_touch_data_t *xiaomi_touch_data = get_xiaomi_touch_data(id);
+
+	if (!xiaomi_touch_data)
 		return NULL;
-	}
-	if (!(xiaomi_touch.panel_register_mask & BIT(id))) {
-		if (current_log_level)
-			TOUCH_ERR("panel in touch id %d hasn't register, return!", id);
-		return NULL;
-	}
-	return &xiaomi_touch_irq_slot[id];
+	return (struct xiaomi_touch_irq_boost *)xiaomi_touch_data->boost_state;
 }
 
 static void xiaomi_touch_set_cpumask(u32 mask, struct cpumask *out)
@@ -247,6 +242,9 @@ static void init_touch_irq_boost(int id, struct device_node *np)
 			TOUCH_ERR("qos kcalloc failed, disable touch boost");
 		goto disable;
 	}
+
+	if (current_log_level >= 3)
+		TOUCH_INFO("cpu: %d, policy num: %d", cpu, boost->policy_num);
 
 	i = 0;
 	for_each_possible_cpu(cpu) {

@@ -171,15 +171,9 @@ void notify_xiaomi_touch(xiaomi_touch_data_t *xiaomi_touch_data, enum poll_notif
 	list_for_each_entry_rcu(client_private_data, &xiaomi_touch_data->private_data_list, node) {
 		LOG_VERBOSE("notify xiaomi-touch data update, client private data is %p", client_private_data);
 		wake_up_all(&client_private_data->poll_wait_queue_head);
-		if (type == COMMON_DATA_NOTIFY) {
-			wake_up_all(&client_private_data->poll_wait_queue_head_for_cmd);
-		} else if (type == FRAME_DATA_NOTIFY) {
-			wake_up_all(&client_private_data->poll_wait_queue_head_for_frame);
-		} else if (type == RAW_DATA_NOTIFY) {
-			wake_up_all(&client_private_data->poll_wait_queue_head_for_raw);
-		}
 	}
 	spin_unlock(&xiaomi_touch_data->private_data_lock);
+	(void)type;
 }
 
 void add_common_data_to_buf_common(s8 touch_id, enum common_data_cmd cmd, enum common_data_mode mode, int length, int *data)
@@ -305,7 +299,7 @@ static int xiaomi_touch_temp_thread_func(void *data)
 
 	while (!kthread_should_stop()) {
 		wait_event_interruptible(xiaomi_touch_data->temp_detect_wait_queue,
-				atomic_read(&xiaomi_touch_data->temp_detect_ready[0]));
+				atomic_read(&xiaomi_touch_data->temp_detect_ready));
 			cur_temp0 = get_bms_temp_common();
 			cur_temp = (cur_temp0 + 5) / 10; // Rounding, in degrees Celsius
 			if (xiaomi_touch_driver_param->hardware_operation.set_thermal_temp) {
@@ -349,10 +343,10 @@ void enable_temperature_detection_func(s8 touch_id, bool is_resume)
 		return;
 
 	if (is_resume) {
-		atomic_set(&xiaomi_touch_data->temp_detect_ready[touch_id], 1);
+		atomic_set(&xiaomi_touch_data->temp_detect_ready, 1);
 		LOG_DEBUG("start detect temperature");
 	} else {
-		atomic_set(&xiaomi_touch_data->temp_detect_ready[touch_id], 0);
+		atomic_set(&xiaomi_touch_data->temp_detect_ready, 0);
 		LOG_DEBUG("stop detect temperature");
 	}
 
@@ -404,6 +398,7 @@ int register_touch_panel_common(struct device *dev, s8 touch_id, hardware_param_
 
 	/* alloc mmap memory */
 	xiaomi_touch_data->frame_data_mmap_phy_base = 0;
+	xiaomi_touch_data->disp_nb.priority = 1;
 	alloc_size = xiaomi_touch_data->frame_data_size * xiaomi_touch_data->frame_data_buf_size;
 	LOG_DEBUG("alloc size = %d, frame data size %d, frame data page size %d, frame data buf size %d",
 		alloc_size, xiaomi_touch_data->frame_data_size,
@@ -480,7 +475,7 @@ int register_touch_panel_common(struct device *dev, s8 touch_id, hardware_param_
 	/* create a thread for temp detect */
 	if (hardware_operation && hardware_operation->set_thermal_temp) {
 		/* The temperature detection function is enabled by default when machine startup */
-		atomic_set(&xiaomi_touch_data->temp_detect_ready[touch_id], 1);
+		atomic_set(&xiaomi_touch_data->temp_detect_ready, 1);
 		if (xiaomi_touch_temp_thread == NULL) {
 			LOG_INFO("startup temperature detect thread");
 			xiaomi_touch_temp_thread = kthread_create(xiaomi_touch_temp_thread_func, NULL, "xiaomi_touch_temp_thread");
@@ -542,7 +537,7 @@ void unregister_touch_panel_common(s8 touch_id)
 	LOG_INFO("current panel_register_mask is %d", xiaomi_touch.panel_register_mask);
 	/* free temp detect thread */
 	if(xiaomi_touch_temp_thread != NULL) {
-		atomic_set(&xiaomi_touch_data->temp_detect_ready[0], 0);
+		atomic_set(&xiaomi_touch_data->temp_detect_ready, 0);
 		// kthread_stop(xiaomi_touch_temp_thread); /* Optimize restart time */
 		LOG_INFO("stop detect temperature");
 	}
@@ -733,9 +728,13 @@ static void xiaomi_register_panel_notifier_work(struct work_struct *work)
 #endif
 
 	LOG_INFO("Start register panel notifier");
-	count = of_count_phandle_with_args(xiaomi_touch_data->dev->of_node, property_name, NULL);
+	if (!xiaomi_touch.dev) {
+		LOG_ERROR("Invalid params");
+		return;
+	}
+	count = of_count_phandle_with_args(xiaomi_touch.dev->of_node, property_name, NULL);
 	for (i = 0; i < count; i++) {
-		node = of_parse_phandle(xiaomi_touch_data->dev->of_node, property_name, i);
+		node = of_parse_phandle(xiaomi_touch.dev->of_node, property_name, i);
 		panel = of_drm_find_panel(node);
 		if (!IS_ERR(panel)) {
 			break;
@@ -752,6 +751,12 @@ static void xiaomi_register_panel_notifier_work(struct work_struct *work)
 		else {
 			LOG_ERROR("Failed to register panel notifier, not try");
 		}
+		return;
+	}
+
+	if (xiaomi_touch_data != &xiaomi_touch.xiaomi_touch_data[0] &&
+	    xiaomi_touch_data != &xiaomi_touch.xiaomi_touch_data[1]) {
+		LOG_ERROR("can't not find this touch id!");
 		return;
 	}
 
@@ -900,11 +905,18 @@ static void xiaomi_unregister_power_supply_event(void)
 
 static int xiaomi_touch_probe(struct platform_device *pdev)
 {
+	struct device *dev = &pdev->dev;
+
 	LOG_ALWAYS("xiaomi_touch ver: %s", XIAOMI_TOUCH_VERSION);
 #ifdef TOUCH_KNOCK_SUPPORT
 	knock_node_init();
 #endif
 	memset(&xiaomi_touch, 0, sizeof(xiaomi_touch_t));
+	if (!dev) {
+		LOG_INFO("Invalid touch device");
+		return -ENODEV;
+	}
+	xiaomi_touch.dev = dev;
 	xiaomi_touch_sys_init();
 	xiaomi_touch_operation_init(&xiaomi_touch);
 	xiaomi_register_power_supply_event(&xiaomi_touch);

@@ -472,7 +472,8 @@ struct fts_test {
     u32 data_valid_mask;
     u32 rawshift_result_mask;
     int csv_item_af_noise;            /* 0xd4 */
-    u8 reserved_d8[0x10];             /* 0xd8..0xe7 */
+    int jump_fre_noise_item_mask;
+    u8 reserved_dc[0xc];
     int null_noise_value;
     u8 reserved_ec[4];                /* 0xec..0xef */
     union {
@@ -498,15 +499,29 @@ struct fts_test {
     u8 lockdown_info[8];
     int rawdata_max;                  /* 0x1160 seg2 save_data RawDataRecord */
     int rawdata_min;                  /* 0x1164 */
-    u8 reserved_1168[0x30];           /* 0x1168..0x1197 */
+    int tx_linearity_result_max;      /* 0x1168 */
+    int tx_linearity_result_min;      /* 0x116c */
+    int rx_linearity_result_max;      /* 0x1170 */
+    int rx_linearity_result_min;      /* 0x1174 */
+    int scap_cb_on_result_max;
+    int scap_cb_on_result_min;
+    int scap_cb_off_result_max;       /* 0x1180 */
+    int scap_cb_off_result_min;       /* 0x1184 */
+    int scap_rawdata_on_result_max;   /* 0x1188 */
+    int scap_rawdata_on_result_min;   /* 0x118c */
+    int scap_rawdata_off_result_max;  /* 0x1190 */
+    int scap_rawdata_off_result_min;  /* 0x1194 */
     int panel_differ_max;             /* 0x1198 */
     int panel_differ_min;             /* 0x119c */
-    u8 reserved_11a0[0xc];
+    int noise_result_max;             /* 0x11a0 */
+    int noise_result_min;             /* 0x11a4 */
+    u8 reserved_11a8[4];
     int code1;                        /* 0x11ac */
-    int code2;                        /* 0x11b0 */
-    int offset;                       /* 0x11b4 */
-    int null_noise_max;               /* 0x11b8 */
-    u8 reserved_11bc[0xa0];           /* 0x11bc..0x125b */
+    int uniformity_min_max_value;
+    int aux_noise_max[6];             /* 0x11b4 */
+    int aux_noise_min[6];             /* 0x11cc */
+    int jump_fre_noise_max[15];       /* 0x11e4 */
+    int jump_fre_noise_min[15];       /* 0x1220 */
     int rawshift_fre_max[6];          /* 0x125c */
     int rawshift_fre_min[6];          /* 0x1274 */
     int rawshift_raw_max;             /* 0x128c */
@@ -562,6 +577,19 @@ _Static_assert(__builtin_offsetof(struct fts_test, csv_item_af_noise) == 0xd4, "
 _Static_assert(__builtin_offsetof(struct fts_test, item1_data) == 0x40, "item1@0x40");
 _Static_assert(__builtin_offsetof(struct fts_test, item7_data) == 0x70, "item7@0x70");
 _Static_assert(__builtin_offsetof(struct fts_test, rawshift_fre_data) == 0x78, "rawshift_fre_data@0x78");
+_Static_assert(__builtin_offsetof(struct fts_test, tx_linearity_result_max) == 0x1168, "tx_lin_max@0x1168");
+_Static_assert(__builtin_offsetof(struct fts_test, rx_linearity_result_max) == 0x1170, "rx_lin_max@0x1170");
+_Static_assert(__builtin_offsetof(struct fts_test, scap_cb_on_result_max) == 0x1178, "cb_on_max@0x1178");
+_Static_assert(__builtin_offsetof(struct fts_test, scap_cb_off_result_max) == 0x1180, "cb_off_max@0x1180");
+_Static_assert(__builtin_offsetof(struct fts_test, scap_rawdata_on_result_max) == 0x1188, "sraw_on_max@0x1188");
+_Static_assert(__builtin_offsetof(struct fts_test, scap_rawdata_off_result_max) == 0x1190, "sraw_off_max@0x1190");
+_Static_assert(__builtin_offsetof(struct fts_test, noise_result_max) == 0x11a0, "noise_max@0x11a0");
+_Static_assert(__builtin_offsetof(struct fts_test, uniformity_min_max_value) == 0x11b0, "uniformity_minmax@0x11b0");
+_Static_assert(__builtin_offsetof(struct fts_test, aux_noise_max) == 0x11b4, "aux_max[6]@0x11b4");
+_Static_assert(__builtin_offsetof(struct fts_test, aux_noise_min) == 0x11cc, "aux_min[6]@0x11cc");
+_Static_assert(__builtin_offsetof(struct fts_test, jump_fre_noise_max) == 0x11e4, "jump_max[15]@0x11e4");
+_Static_assert(__builtin_offsetof(struct fts_test, jump_fre_noise_min) == 0x1220, "jump_min[15]@0x1220");
+_Static_assert(__builtin_offsetof(struct fts_test, rawshift_fre_max) == 0x125c, "rawshift_fre_max@0x125c");
 _Static_assert(__builtin_offsetof(struct fts_test, item8_data) == 0x88, "item8@0x88");
 _Static_assert(__builtin_offsetof(struct fts_test, node_valid) == 0xa0, "node_valid@0xa0");
 _Static_assert(__builtin_offsetof(struct fts_test, test_num) == 0x38, "test_num@0x38");
@@ -629,8 +657,10 @@ _Static_assert(__builtin_offsetof(struct test_funcs, free_item_data) == 0x78, "s
     "PANEL_DIFFER_TEST", \
     "NOISE_TEST", \
     "SPI_TEST", \
-    "AUXILIARY_FRE_NOISE_TEST", \
     "RESET_PIN_TEST", \
+    "RAWSHIFT_TEST", \
+    "AUXILIARY_FRE_NOISE_TEST", \
+    "JUMP_FRE_NOISE_TEST", \
 }
 
 #define BASIC_THRESHOLD_MC_SC       { \

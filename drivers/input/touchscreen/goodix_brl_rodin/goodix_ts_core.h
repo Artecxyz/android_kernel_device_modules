@@ -539,12 +539,25 @@ struct tp_frame {
 	int fod_trackingId;
 //For P12X fw report diffdata
 #ifdef TOUCH_DUMP_TIC_SUPPORT
-	u8 thp_frame[GOODIX_THP_FRAME_DUMP_SIZE];
+	u8 thp_frame[GOODIX_THP_FRAME_SIZE];
 	int dump_type;
+	u8 thp_frame_dump[GOODIX_THP_FRAME_DUMP_SIZE];
 #else
 	u8 thp_frame[GOODIX_THP_FRAME_SIZE];
 #endif
 };
+_Static_assert(__builtin_offsetof(struct tp_frame, thp_frame) == 0x18,
+	"tp_frame.thp_frame must be at blob offset 0x18 (brl_event_handler 0x633c)");
+#ifdef TOUCH_DUMP_TIC_SUPPORT
+_Static_assert(__builtin_offsetof(struct tp_frame, dump_type) == 0x9dc,
+	"tp_frame.dump_type must be at blob offset 0x9dc (brl_event_handler 0x65f8)");
+_Static_assert(__builtin_offsetof(struct tp_frame, thp_frame_dump) == 0x9e0,
+	"tp_frame.thp_frame_dump must be at blob offset 0x9e0 (brl_event_handler 0x6640)");
+_Static_assert(sizeof(struct tp_frame) == 0x9e0 + GOODIX_THP_FRAME_DUMP_SIZE,
+	"tp_frame size = dump buffer start + GOODIX_THP_FRAME_DUMP_SIZE");
+#endif
+_Static_assert(sizeof(struct tp_frame) <= 2 * 4096,
+	"tp_frame must fit into the framework frame slot (page_size 2 * 4K)");
 #endif
 
 /*

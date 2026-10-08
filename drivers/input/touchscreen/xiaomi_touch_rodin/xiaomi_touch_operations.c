@@ -26,9 +26,6 @@ static int xiaomi_touch_dev_open(struct inode *inode, struct file *file)
 	client_private_data->touch_id = -1;
 
 	init_waitqueue_head(&client_private_data->poll_wait_queue_head);
-	init_waitqueue_head(&client_private_data->poll_wait_queue_head_for_cmd);
-	init_waitqueue_head(&client_private_data->poll_wait_queue_head_for_frame);
-	init_waitqueue_head(&client_private_data->poll_wait_queue_head_for_raw);
 
 	file->private_data = client_private_data;
 	LOG_VERBOSE("open xiaomi_touch sucess! private data is %p, open count %d", client_private_data, xiaomi_touch->use_count);
@@ -133,25 +130,15 @@ static ssize_t xiaomi_touch_dev_write(struct file *file, const char __user *buf,
 
 static unsigned int xiaomi_touch_dev_poll(struct file *file, poll_table *wait)
 {
-	static u32 poll_event = POLLPRI | POLLRDNORM | POLLRDBAND;
-	u32 wait_event = wait->_key & poll_event;
 	unsigned int mask = 0;
 	private_data_t *client_private_data = file->private_data;
 	xiaomi_touch_data_t *xiaomi_touch_data = get_xiaomi_touch_data(client_private_data->touch_id);
 
-	if (!xiaomi_touch_data || wait_event == 0) {
+	if (!xiaomi_touch_data) {
 		return 0;
 	}
 
-	if (wait_event == POLLPRI) {
-		poll_wait(file, &client_private_data->poll_wait_queue_head_for_frame, wait);
-	} else if (wait_event == POLLRDNORM) {
-		poll_wait(file, &client_private_data->poll_wait_queue_head_for_cmd, wait);
-	} else if (wait_event == POLLRDBAND) {
-		poll_wait(file, &client_private_data->poll_wait_queue_head_for_raw, wait);
-	} else {
-		poll_wait(file, &client_private_data->poll_wait_queue_head, wait);
-	}
+	poll_wait(file, &client_private_data->poll_wait_queue_head, wait);
 
 	if (atomic_read(&client_private_data->common_data_index) != atomic_read(&xiaomi_touch_data->common_data_buf_index)) {
 		mask |= POLLRDNORM;

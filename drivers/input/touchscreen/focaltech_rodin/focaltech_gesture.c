@@ -244,7 +244,6 @@ static void fts_gesture_report(struct input_dev *input_dev, int gesture_id)
 {
     int gesture;
 
-    FTS_DEBUG("gesture_id:0x%x", gesture_id);
     switch (gesture_id) {
     case GESTURE_LEFT:
         gesture = KEY_GESTURE_LEFT;
@@ -332,8 +331,12 @@ int fts_gesture_readdata(struct fts_ts_data *ts_data, u8 *touch_buf)
 		FTS_ERROR("gesture no support");
 		return -EINVAL;
 	}
-	if (ts_data->gesture_bmode == GESTURE_BM_TOUCH) {
-		memcpy(buf, touch_buf + FTS_TOUCH_DATA_LEN, FTS_GESTURE_DATA_LEN);
+	FTS_INFO("scptp_cur_state=%d\n", fts_scp_tp_param.param0);
+	if (fts_scp_tp_param.param0 == 3) {
+		memcpy(buf, fts_scp_tp_param.gesture_data, FTS_GESTURE_DATA_LEN);
+	} else if (ts_data->gesture_bmode == GESTURE_BM_TOUCH) {
+		if (touch_buf)
+			memcpy(buf, touch_buf + FTS_TOUCH_DATA_LEN, FTS_GESTURE_DATA_LEN);
 	} else {
 		buf[2] = FTS_REG_GESTURE_OUTPUT_ADDRESS;
 		ret = fts_read(&buf[2], 1, &buf[2], FTS_GESTURE_DATA_LEN - 2);
@@ -348,22 +351,20 @@ int fts_gesture_readdata(struct fts_ts_data *ts_data, u8 *touch_buf)
 	gesture->gesture_id = buf[2];
 	gesture->point_num = buf[3];
 	if (gesture->gesture_id == GESTURE_DOUBLECLICK && !(ts_data->gesture_status & 0x01)) {
-		FTS_INFO("double click is not enabled!, gesture_status:%d", ts_data->gesture_status);
+		FTS_INFO("double click is not enabled!");
 		return 1;
 	}
 	if (gesture->gesture_id == GESTURE_SINGLETAP && !(ts_data->gesture_status & 0x02)) {
-		if (ts_data->fod_status != 0 && ts_data->fod_status != -1 && ts_data->fod_status != 100 && ts_data->nonui_status == 0) {
-			FTS_INFO("FOD on support single tap, fod_status:%d, nonui_status:%d", ts_data->fod_status, ts_data->nonui_status);
+		int fod_status = driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_10);
+		int nonui_status = driver_get_touch_mode_common(TOUCH_ID, DATA_MODE_17);
+
+		if (nonui_status == 0 && fod_status != -1 && fod_status != 100) {
+			FTS_INFO("FOD on support single tap");
 		} else {
 			FTS_INFO("single tap is not enabled!");
 			return 1;
 		}
 	}
-
-    if (gesture->gesture_id == GESTURE_WEAKDOUBLECLICK && (ts_data->gesture_status & 0x01)) {
-        update_weak_doubletap_value(1);
-    } 
-	FTS_INFO("gesture_id=%x; DoubleClick:0x24  SingleTap:0x25 WeakDoubleClick:0x50", gesture->gesture_id);
 	/* save point data,max:6 */
 	for (i = 0; i < FTS_GESTURE_POINTS_MAX; i++) {
 		index = 4 * i + 4;
@@ -401,9 +402,8 @@ void fts_fod_recovery(void)
 {
 	FTS_FUNC_ENTER();
 	if (fts_data->suspended) {
-		FTS_INFO("%s, tp is in suspend mode, write 0xD0 to 1, 0xD1 to 0x%x", __func__, fts_data->gesture_cmd);
+		FTS_INFO("%s, tp is in suspend mode, write 0xD0 to 1", __func__);
 		fts_gesture_reg_write(FTS_REG_GESTURE_DOUBLETAP_ON, true);
-        fts_write_reg(FTS_GESTURE_CTRL, fts_data->gesture_cmd);
 	}
 	fts_fod_reg_write(FTS_REG_GESTURE_FOD_ON, true);
 	FTS_FUNC_EXIT();
@@ -471,20 +471,19 @@ int fts_gesture_suspend(struct fts_ts_data *ts_data)
 	int i = 0;
 	int ret;
 	u8 state = 0xFF;
-	FTS_FUNC_ENTER();
-    if (!ts_data->irq_wake) {
-        enable_irq_wake(ts_data->irq);
-        ts_data->irq_wake = true;
-    }
+    FTS_FUNC_ENTER();
+	if (irq_set_irq_wake(ts_data->irq, 1)) {
+		if (fts_debug_log_level >= 4)
+			FTS_DEBUG("enable_irq_wake(irq:%d) fail", ts_data->irq);
+	}
 
 	for (i = 0; i < 5; i++) {
-		// fts_write_reg(0xD1, 0xFF);
-		// fts_write_reg(0xD2, 0xFF);
-		// fts_write_reg(0xD5, 0xFF);
-		// fts_write_reg(0xD6, 0xFF);
-		// fts_write_reg(0xD7, 0xFF);
-		// fts_write_reg(0xD8, 0xFF);
-		fts_write_reg(FTS_GESTURE_CTRL, ts_data->gesture_cmd);
+		fts_write_reg(0xD1, 0xFF);
+		fts_write_reg(0xD2, 0xFF);
+		fts_write_reg(0xD5, 0xFF);
+		fts_write_reg(0xD6, 0xFF);
+		fts_write_reg(0xD7, 0xFF);
+		fts_write_reg(0xD8, 0xFF);
 		fts_write_reg(FTS_REG_GESTURE_EN, ENABLE);
 		msleep(1);
 		fts_read_reg(FTS_REG_GESTURE_EN, &state);
@@ -515,9 +514,9 @@ int fts_gesture_resume(struct fts_ts_data *ts_data)
 	int ret;
 	u8 state = 0xFF;
 	FTS_FUNC_ENTER();
-	if (ts_data->irq_wake) {
-	    disable_irq_wake(ts_data->irq);
-	    ts_data->irq_wake = false;
+	if (irq_set_irq_wake(ts_data->irq, 0)) {
+		if (fts_debug_log_level >= 4)
+			FTS_DEBUG("disable_irq_wake(irq:%d) fail", ts_data->irq);
 	}
 
 	for (i = 0; i < 5; i++) {
