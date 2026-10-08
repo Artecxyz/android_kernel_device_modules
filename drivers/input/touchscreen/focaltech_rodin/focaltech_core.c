@@ -1323,8 +1323,11 @@ static int fts_htc_dump_tic(struct fts_ts_data *ts_data, struct tp_frame *tp_fra
 	int ret;
 
 	tp_frame->dump_type = ts_data->dump_type;
+	FTS_VERBOSE("enable_touch_raw:%d, dump_type:%d", ts_data->enable_touch_raw,
+			ts_data->dump_type);
 	memset(tp_frame->thp_dbg_buf, 0, sizeof(struct ST_RepotDbgBufThp));
 	if (!ts_data->enable_touch_raw || !ts_data->dump_type) {
+		FTS_VERBOSE("not support");
 		return 0;
 	}
 	ts_data->touch_addr = FTS_DEBUG_DATA_ADDR;
@@ -3683,21 +3686,18 @@ int fts_thp_ic_write_interfaces(u8 addr, s32* value, int value_len)
     writebuf[0] = addr;
     if (htc_ic_mode == IC_MODE_44) {
         int i = 0;
-        int index = 1;
-        unsigned char *input_data=(char *)&value[1];
-        writebuf[0] = value[0] & 0xFF;
+        int index = 0;
+        unsigned int* input_data = value;
         /*analy_open_data(value,input_data);*/
+        /*input_data = value;*/
         for (i = 0; i < value_len; i++) {
-            FTS_INFO("open_data before:input_data[index:%d]:%x\n", i, input_data[i]);
-            //converhex(hex, input_data[i]);
-            writebuf[index]=(input_data[i]) & 0xFF;
-            FTS_INFO("open_data after:writebuf[index:%d]:%x\n", index, writebuf[index]);
+            FTS_INFO("open_data:input_data[index:%d]:%d\n", i, input_data[i]);
+            converhex(hex, input_data[i]);
+            writebuf[index] = hex[0];
+            FTS_INFO("open_data:writebuf[index:%d]:%x\n", index, writebuf[index]);
             ++index;
         }
-        for (i = 0; i < value_len+1; i++) {
-            FTS_INFO("mode:3045, writebuf[i:%d]:%x", i, writebuf[i]);
-        }
-        return fts_write(writebuf, value_len + 1);
+        return fts_write(writebuf, value_len);
     } else {
         /*input = integer_conver(value);*/
         converhex(hex, input);
@@ -4470,6 +4470,7 @@ void fts_init_xiaomi_touchfeature_v3(struct fts_ts_data *ts_data)
 	hardware_operation.set_thermal_temp = fts_set_thermal_temp;
 	hardware_operation.touch_dfs_test = fts_touch_dfs_test;
 
+	FTS_INFO("enable thp");
 #ifdef TOUCH_DUMP_TIC_SUPPORT
 	fts_data->dump_type = DUMP_OFF;
 #endif /* TOUCH_DUMP_TIC_SUPPORT */
@@ -5014,6 +5015,8 @@ static int fts_ts_probe(struct spi_device *spi)
     			FTS_INFO("TP is not focal!\n");
     			return -ENODEV;
     		}
+
+    		FTS_DEBUG("TP is focaltech, panel is TIMMA.\n");
     	} else {
     		FTS_ERROR("gpio%d direction_input failed:%d, fail-open",
     			  PANEL_ID_DET2, ret);

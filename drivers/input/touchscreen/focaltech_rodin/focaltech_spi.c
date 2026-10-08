@@ -273,6 +273,7 @@ int fts_write_reg(u8 addr, u8 value)
 {
     u8 writebuf[2] = { 0 };
 
+    FTS_DEBUG("addr: 0x%x, value: %d", addr, value);
     writebuf[0] = addr;
     writebuf[1] = value;
     return fts_write(writebuf, 2);
