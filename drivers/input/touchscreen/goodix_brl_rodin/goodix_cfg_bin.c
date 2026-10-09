@@ -103,9 +103,12 @@ struct goodix_cfg_bin {
 static int goodix_read_cfg_bin(struct device *dev, const char *cfg_name,
 			struct goodix_cfg_bin *cfg_bin)
 {
+#define GOODIX_FW_REQ_RETRY     30
+#define GOODIX_FW_REQ_RETRY_MS  2000
+
 	const struct firmware *firmware = NULL;
 	int ret;
-	int retry = GOODIX_RETRY_3;
+	int retry = GOODIX_FW_REQ_RETRY;
 
 	ts_info("cfg_bin_name:%s", cfg_name);
 
@@ -113,8 +116,8 @@ static int goodix_read_cfg_bin(struct device *dev, const char *cfg_name,
 		ret = request_firmware(&firmware, cfg_name, dev);
 		if (!ret)
 			break;
-		ts_info("get cfg bin retry:[%d]", GOODIX_RETRY_3 - retry);
-		msleep(200);
+		ts_info("get cfg bin retry:[%d]", GOODIX_FW_REQ_RETRY - retry);
+		msleep(GOODIX_FW_REQ_RETRY_MS);
 	}
 	if (retry < 0) {
 		ts_err("failed get cfg bin[%s] error:%d", cfg_name, ret);

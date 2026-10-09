@@ -1236,11 +1236,14 @@ static void goodix_fw_sysfs_remove(void)
 static int goodix_request_firmware(struct firmware_data *fw_data,
 				const char *name)
 {
+#define GOODIX_FW_REQ_RETRY     30
+#define GOODIX_FW_REQ_RETRY_MS  2000
+
 	struct fw_update_ctrl *fw_ctrl =
 		container_of(fw_data, struct fw_update_ctrl, fw_data);
 	struct device *dev = &(fw_ctrl->core_data->pdev->dev);
 	int r;
-	int retry = GOODIX_RETRY_3;
+	int retry = GOODIX_FW_REQ_RETRY;
 
 	ts_info("Request firmware image [%s]", name);
 
@@ -1248,8 +1251,8 @@ static int goodix_request_firmware(struct firmware_data *fw_data,
 		r = request_firmware(&fw_data->firmware, name, dev);
 		if (!r)
 			break;
-		ts_info("get fw bin retry:[%d]", GOODIX_RETRY_3 - retry);
-		msleep(200);
+		ts_info("get fw bin retry:[%d]", GOODIX_FW_REQ_RETRY - retry);
+		msleep(GOODIX_FW_REQ_RETRY_MS);
 	}
 	if (retry < 0) {
 		ts_err("Firmware image [%s] not available,errno:%d", name, r);
