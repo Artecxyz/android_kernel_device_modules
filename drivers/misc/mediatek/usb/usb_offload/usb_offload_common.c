@@ -19,7 +19,7 @@
 #include <linux/miscdevice.h>
 #include <linux/usb.h>
 #include <linux/arm-smccc.h>
-#include <linux/soc/mediatek/mtk_sip_svc.h>
+#include <linux/soc/mediatek/mtk_sip_svc_internal.h>
 #include <linux/slab.h>
 #include <linux/errno.h>
 #include <linux/debugfs.h>

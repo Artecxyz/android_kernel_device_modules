@@ -12,7 +12,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/sched/clock.h>
 #include <linux/soc/mediatek/mtk-cmdq-ext.h>
-#include <linux/soc/mediatek/mtk_sip_svc.h>
+#include <linux/soc/mediatek/mtk_sip_svc_internal.h>
 #include <linux/arm-smccc.h>
 #include <linux/proc_fs.h>
 #include "linux/seq_file.h"
@@ -27,7 +27,7 @@
 #endif
 
 #if IS_ENABLED(CONFIG_DEVICE_MODULES_MTK_SMI)
-#include <soc/mediatek/smi.h>
+#include <soc/mediatek/mtk_smi_internal.h>
 #endif
 #if IS_ENABLED(CONFIG_DEVICE_MODULES_MTK_DEVAPC)
 #include <linux/soc/mediatek/devapc_public.h>
