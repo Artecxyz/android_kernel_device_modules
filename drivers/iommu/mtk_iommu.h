@@ -19,7 +19,35 @@
 #include <linux/workqueue.h>
 #include <linux/dma-mapping.h>
 #include <soc/mediatek/smi.h>
+
+#if !IS_ENABLED(CONFIG_MTK_SMI)
+#ifndef MTK_SMI_LARB_IOMMU_RODIN_FALLBACK
+#define MTK_SMI_LARB_IOMMU_RODIN_FALLBACK
+struct mtk_smi_larb_iommu {
+	struct device *dev;
+	unsigned int   mmu;
+	unsigned char  bank[32];
+};
+#endif
+
+#ifndef MTK_M4U_DOM_NR_MAX
+#define MTK_M4U_DOM_NR_MAX		16
+#endif
+#ifndef MTK_M4U_TAB_NR_MAX
+#define MTK_M4U_TAB_NR_MAX		3
+#endif
+#ifndef MTK_M4U_TO_DOM
+#define MTK_M4U_TO_DOM(id)		(((id) >> 16) & 0xf)
+#endif
+#ifndef MTK_M4U_TO_TAB
+#define MTK_M4U_TO_TAB(id)		(((id) >> 20) & 0x3)
+#endif
+#endif
+
 #include <dt-bindings/memory/mtk-memory-port.h>
+
+#undef MTK_LARB_NR_MAX
+#define MTK_LARB_NR_MAX		64
 
 /* MTK_SMI_MMU_EN needs its own guard: the struct guard above may already
  * have been consumed by mtk-smmu-v3.h in the same TU. */

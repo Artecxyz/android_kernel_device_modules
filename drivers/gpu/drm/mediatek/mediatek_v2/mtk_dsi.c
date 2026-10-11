@@ -15,6 +15,8 @@
 #include <linux/vmalloc.h>
 #include <linux/clk.h>
 #include <linux/clocksource.h>
+
+s32 mtk_smi_dbg_hang_detect(char *user);
 #include <linux/sched.h>
 #include <linux/sched/clock.h>
 #include <linux/component.h>

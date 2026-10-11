@@ -451,15 +451,20 @@ struct fts_ts_data {
         struct ts_ic_info ic_info;
         struct workqueue_struct *ts_workqueue;
         struct work_struct fwupg_work;
+        u8 rodin_pad_fwupg[16];
         struct delayed_work esdcheck_work;
+        u8 rodin_pad_esd[32];
         struct delayed_work prc_work;
+        u8 rodin_pad_prc[32];
 	int charger_status;
         wait_queue_head_t ts_waitqueue;
         struct ftxxxx_proc proc;
         struct ftxxxx_proc proc_ta;
         spinlock_t irq_lock;
         struct mutex report_mutex;
+        u8 rodin_pad_rmutex[8];
         struct mutex bus_lock;
+        u8 rodin_pad_bmutex[8];
         struct pm_qos_request pm_qos_req_irq;
         unsigned long intr_jiffies;
         int irq;
@@ -530,6 +535,7 @@ struct fts_ts_data {
 	bool point_id_changed;
 #endif
 	struct mutex cmd_update_mutex;
+	u8 rodin_pad_bb8[8];
 	int nonui_status;
 	int doubletap_status;
 	int aod_status;
@@ -548,6 +554,7 @@ struct fts_ts_data {
 	u8 reserved_mid[0x90];
 	bool enable_touch_raw;
 	struct delayed_work thp_signal_work;
+	u8 rodin_pad_cd8[32];
 	int dump_type;
 };
 
@@ -602,8 +609,8 @@ _Static_assert(__builtin_offsetof(struct fts_ts_data, gesture_bmode) == 0x2e5,
                "_b583-FTS gesture_bmode@0x2e5 (blob fts_gesture_bm_show/store)");
 
 _Static_assert(sizeof(struct pen_event) == 48, "sizeof(pen_event)==48");
-_Static_assert(sizeof(struct mutex) == 0x30, "_b583b-B8 sizeof(mutex)==0x30 (6.18 mutex_types.h)");
-_Static_assert(sizeof(struct delayed_work) == 0x88, "sizeof(delayed_work)==0x88");
+_Static_assert(sizeof(struct mutex) == 0x28, "sizeof(mutex)==0x28");
+_Static_assert(sizeof(struct delayed_work) == 0x68, "sizeof(delayed_work)==0x68");
 _Static_assert(__builtin_offsetof(struct fts_ts_data, old_point_id) == 0x2e6, "_b583b-B8 old_point_id@0x2e6");
 _Static_assert(__builtin_offsetof(struct fts_ts_data, pen_etype) == 0x2e7, "_b583b-B8 pen_etype@0x2e7 (blob fts_pen_show/store ldrb/strb)");
 _Static_assert(__builtin_offsetof(struct fts_ts_data, pevent) == 0x2e8, "_b583b-B8 pevent@0x2e8");

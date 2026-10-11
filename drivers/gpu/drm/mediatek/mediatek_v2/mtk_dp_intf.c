@@ -28,6 +28,8 @@
 #include "mtk_drm_fb.h"
 #include "mtk_dp.h"
 
+s32 mtk_smi_dbg_hang_detect(char *user);
+
 #define DP_EN							0x0000
 	#define DP_CONTROLLER_EN				BIT(0)
 	#define CON_FLD_DP_EN					BIT(0)

@@ -32,6 +32,10 @@
 #include <uapi/asm-generic/errno-base.h>
 
 #include <linux/soc/mediatek/mtk_sip_svc.h>
+
+#ifndef MTK_SIP_KERNEL_GPUEB_CONTROL
+#define MTK_SIP_KERNEL_GPUEB_CONTROL	MTK_SIP_SMC_CMD(0x530)
+#endif
 #include <linux/soc/mediatek/mtk_tinysys_ipi.h>
 
 #include "gpueb_helper.h"

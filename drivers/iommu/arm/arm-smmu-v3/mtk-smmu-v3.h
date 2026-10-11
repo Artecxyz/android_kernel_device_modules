@@ -18,6 +18,20 @@
 #include <dt-bindings/memory/mtk-memory-port.h>
 #include "arm-smmu-v3.h"
 
+#if !IS_ENABLED(CONFIG_MTK_SMI)
+#ifndef MTK_SMI_LARB_IOMMU_RODIN_FALLBACK
+#define MTK_SMI_LARB_IOMMU_RODIN_FALLBACK
+struct mtk_smi_larb_iommu {
+	struct device *dev;
+	unsigned int   mmu;
+	unsigned char  bank[32];
+};
+#endif
+#endif
+
+#undef MTK_LARB_NR_MAX
+#define MTK_LARB_NR_MAX		64
+
 #if (IS_ENABLED(CONFIG_DEVICE_MODULES_ARM_SMMU_V3) && \
 	IS_ENABLED(CONFIG_MTK_IOMMU_MISC_DBG))
 #define MTK_SMMU_DEBUG		(1)

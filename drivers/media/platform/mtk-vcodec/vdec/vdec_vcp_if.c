@@ -27,6 +27,9 @@
 // TODO: need remove ISR ipis
 #include "mtk_vcodec_intr.h"
 #include "mtk_vcodec_dec_pm.h"
+
+s32 mtk_smi_dbg_hang_detect(char *user);
+void mtk_smi_dbg_dump_for_vdec(void);
 #include "../../../misc/mediatek/mmdvfs/mtk-mmdvfs-debug.h"
 
 #if IS_ENABLED(CONFIG_MTK_ENG_BUILD)

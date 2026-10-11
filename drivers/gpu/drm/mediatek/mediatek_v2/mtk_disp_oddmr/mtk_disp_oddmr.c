@@ -38,6 +38,8 @@
 #include <linux/iommu.h>
 #include <mtk-smmu-v3.h>
 
+s32 mtk_smi_dbg_hang_detect(char *user);
+
 /* ODDMR TOP */
 #define DISP_ODDMR_TOP_CTR_1 0x0004
 #define DISP_ODDMR_TOP_CTR_2 0x0008
