@@ -24,6 +24,7 @@
 #endif
 #include <linux/export.h>
 #include <dt-bindings/memory/mtk-memory-port.h>
+#include <soc/mediatek/mtk_smi_internal.h>
 #include <trace/hooks/iommu.h>
 
 #include "mtk_iommu.h"

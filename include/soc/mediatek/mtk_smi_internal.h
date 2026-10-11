@@ -16,6 +16,9 @@
 #undef MTK_LARB_NR_MAX
 #define MTK_LARB_NR_MAX			64
 
+#undef MTK_M4U_TO_LARB
+#define MTK_M4U_TO_LARB(id)		(((id) >> 5) & 0x3f)
+
 #ifndef MTK_M4U_DOM_NR_MAX
 #define MTK_M4U_DOM_NR_MAX		16
 #endif
