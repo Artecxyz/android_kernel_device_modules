@@ -12,6 +12,10 @@
 #include "smmu_secure.h"
 #include "iommu_debug.h"
 
+#ifndef MTK_IOMMU_SECURE_CONTROL
+#define MTK_IOMMU_SECURE_CONTROL	MTK_SIP_SMC_CMD(0x514)
+#endif
+
 #define SMMU_SUCCESS			(0)
 #define SMMU_ID_ERR			(1)
 #define SMMU_CMD_ERR			(2)

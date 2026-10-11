@@ -23,6 +23,10 @@
 #include "iommu_secure.h"
 #include "iommu_debug.h"
 
+#ifndef MTK_IOMMU_SECURE_CONTROL
+#define MTK_IOMMU_SECURE_CONTROL	MTK_SIP_SMC_CMD(0x514)
+#endif
+
 /*
  * IOMMU TF-A SMC cmd format:
  * iommu_type[31:24] + iommu_id[23:16] + iommu_bank[15:8] + cmd_id[7:0]

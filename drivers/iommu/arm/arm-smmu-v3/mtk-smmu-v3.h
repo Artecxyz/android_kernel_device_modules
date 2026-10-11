@@ -13,7 +13,7 @@
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/interrupt.h>
-#include <soc/mediatek/smi.h>
+#include <soc/mediatek/mtk_smi_internal.h>
 
 #include <dt-bindings/memory/mtk-memory-port.h>
 #include "arm-smmu-v3.h"

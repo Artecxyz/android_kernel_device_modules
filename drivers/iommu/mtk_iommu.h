@@ -18,7 +18,7 @@
 #include <linux/jiffies.h>
 #include <linux/workqueue.h>
 #include <linux/dma-mapping.h>
-#include <soc/mediatek/smi.h>
+#include <soc/mediatek/mtk_smi_internal.h>
 
 #if !IS_ENABLED(CONFIG_MTK_SMI)
 #ifndef MTK_SMI_LARB_IOMMU_RODIN_FALLBACK
