@@ -1377,10 +1377,6 @@ void register_vip_hooks(void)
 	if (ret)
 		pr_info("register cpu_cgroup_online hooks failed, returned %d\n", ret);
 
-	ret = register_trace_android_rvh_check_preempt_wakeup(vip_check_preempt_wakeup, NULL);
-	if (ret)
-		pr_info("register check_preempt_wakeup hooks failed, returned %d\n", ret);
-
 	ret = register_trace_android_vh_scheduler_tick(vip_scheduler_tick, NULL);
 	if (ret)
 		pr_info("register scheduler_tick failed\n");

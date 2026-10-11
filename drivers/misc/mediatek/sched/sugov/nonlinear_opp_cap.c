@@ -469,7 +469,7 @@ static unsigned long mtk_scale_rt_capacity(int cpu)
 
 	used = READ_ONCE(rq->avg_rt.util_avg);
 	used += READ_ONCE(rq->avg_dl.util_avg);
-	used += READ_ONCE(per_cpu(thermal_pressure, cpu));
+	used += READ_ONCE(per_cpu(hw_pressure, cpu));
 
 	if (unlikely(used >= max))
 		return 1;
@@ -505,7 +505,7 @@ void hook_update_cpu_capacity(void *data, int cpu, unsigned long *capacity)
 	cap_ceiling = min_t(unsigned long, *capacity, get_cpu_gear_uclamp_max_capacity(cpu));
 	*capacity = clamp_t(unsigned long, cap_ceiling,
 		READ_ONCE(per_cpu(min_freq_scale, cpu)), READ_ONCE(per_cpu(max_freq_scale, cpu)));
-	*capacity = min_t(unsigned long, *capacity, capacity_orig - READ_ONCE(per_cpu(thermal_pressure, cpu)));
+	*capacity = min_t(unsigned long, *capacity, capacity_orig - READ_ONCE(per_cpu(hw_pressure, cpu)));
 }
 
 #if IS_ENABLED(CONFIG_MTK_GEARLESS_SUPPORT)

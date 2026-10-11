@@ -1006,16 +1006,13 @@ static void probe_android_rvh_rtmutex_prepare_setprio(void *ignore, struct task_
 }
 
 static void probe_android_rvh_set_user_nice(void *ignore, struct task_struct *p,
-						long *nice, bool *allowed)
+						long *nice)
 {
 	struct task_turbo_t *turbo_data;
 	bool p_turbo;
 
-	if ((*nice < MIN_NICE || *nice > MAX_NICE) && !task_turbo_nice(*nice)) {
-		*allowed = false;
+	if ((*nice < MIN_NICE || *nice > MAX_NICE) && !task_turbo_nice(*nice))
 		return;
-	} else
-		*allowed = true;
 
 
 	turbo_data = get_task_turbo_t(p);
@@ -1159,9 +1156,10 @@ static void probe_android_vh_binder_set_priority(void *ignore, struct binder_tra
 }
 
 static void probe_android_vh_binder_restore_priority(void *ignore,
-		struct binder_transaction *in_reply_to, struct task_struct *cur)
+		struct binder_transaction *in_reply_to)
 {
 	struct task_struct *inherit_task;
+	struct task_struct *cur = current;
 
 	if (in_reply_to) {
 		inherit_task = get_inherit_task(in_reply_to);
@@ -2077,7 +2075,8 @@ static void remove_turbo_list(struct task_struct *p)
 	spin_unlock(&TURBO_SPIN_LOCK);
 }
 
-static void probe_android_vh_cgroup_set_task(void *ignore, int ret, struct task_struct *p)
+static void probe_android_vh_cgroup_set_task(void *ignore, int ret,
+		struct cgroup *cgrp, struct task_struct *p, bool threadgroup)
 {
 	struct task_turbo_t *turbo_data;
 
@@ -2378,6 +2377,13 @@ static int __init init_task_turbo(void)
 	}
 
 	ret = register_trace_android_vh_binder_restore_priority(
+			probe_android_vh_binder_restore_priority, NULL);
+	if (ret) {
+		ret_erri_line = __LINE__;
+		goto failed;
+	}
+
+	ret = register_trace_android_vh_binder_before_restore_priority(
 			probe_android_vh_binder_restore_priority, NULL);
 	if (ret) {
 		ret_erri_line = __LINE__;

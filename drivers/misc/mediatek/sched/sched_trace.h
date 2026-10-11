@@ -130,7 +130,7 @@ TRACE_EVENT(sched_fits_cap_ceiling,
 		__entry->uclamp_min			= uclamp_min;
 		__entry->uclamp_max			= uclamp_max;
 		__entry->cap				= cap;
-		__entry->thermal_pressure	= READ_ONCE(per_cpu(thermal_pressure, cpu));
+		__entry->thermal_pressure	= READ_ONCE(per_cpu(hw_pressure, cpu));
 		__entry->ceiling			= ceiling;
 		__entry->sugov_margin	= sugov_margin;
 		__entry->capacity_dn_margin	= capacity_dn_margin;
