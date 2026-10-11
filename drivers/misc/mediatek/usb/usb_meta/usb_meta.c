@@ -20,6 +20,7 @@
 #include <linux/usb/ch9.h>
 #include <linux/usb/composite.h>
 #include <linux/usb/gadget.h>
+#include "android_configfs_uevent.h"
 #include <linux/of_device.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
@@ -40,10 +41,6 @@ MODULE_VERSION("2.0");
 extern void bootprof_log_boot(char *str);
 #endif
 
-#if !IS_BUILTIN(CONFIG_MTK_USB_META)
-/****************************************************
- *   Begin - copy function from composite.c
- ****************************************************/
 static void reset_config(struct usb_composite_dev *cdev)
 {
 	struct usb_function		*f;
@@ -54,9 +51,13 @@ static void reset_config(struct usb_composite_dev *cdev)
 		if (f->disable)
 			f->disable(f);
 
+		/* Section 9.1.1.6, disable remote wakeup when device is reset */
+		f->func_wakeup_armed = false;
+
 		bitmap_zero(f->endpoints, 32);
 	}
 	cdev->config = NULL;
+	android_set_unconfigured(&cdev->android_opts);
 	cdev->delayed_status = 0;
 }
 
@@ -79,7 +80,7 @@ static void remove_config(struct usb_composite_dev *cdev,
 	}
 }
 
-void usb_remove_config(struct usb_composite_dev *cdev,
+static void usb_meta_remove_config(struct usb_composite_dev *cdev,
 		      struct usb_configuration *config)
 {
 	unsigned long flags;
@@ -93,7 +94,6 @@ void usb_remove_config(struct usb_composite_dev *cdev,
 
 	remove_config(cdev, config);
 }
-#endif
 /****************************************************
  *   End - copy function from composite.c
  ****************************************************/
@@ -300,7 +300,7 @@ static void android_disable(struct android_dev *dev)
 		usb_gadget_disconnect(cdev->gadget);
 		/* Cancel pending control requests */
 		usb_ep_dequeue(cdev->gadget->ep0, cdev->req);
-		usb_remove_config(cdev, &android_config_driver);
+		usb_meta_remove_config(cdev, &android_config_driver);
 	}
 }
 

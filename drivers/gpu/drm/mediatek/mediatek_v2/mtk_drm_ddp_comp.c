@@ -22,6 +22,8 @@
 #include "iommu_debug.h"
 #endif
 #include <dt-bindings/memory/mtk-memory-port.h>
+#undef MTK_M4U_TO_LARB
+#define MTK_M4U_TO_LARB(id)		(((id) >> 5) & 0x3f)
 
 #include "mtk_drm_drv.h"
 #include "mtk_drm_plane.h"
