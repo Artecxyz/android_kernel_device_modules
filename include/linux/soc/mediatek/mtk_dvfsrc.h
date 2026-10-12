@@ -5,6 +5,10 @@
 #ifndef __SOC_MTK_DVFSRC_H
 #define __SOC_MTK_DVFSRC_H
 
+#define mtk_dvfsrc_send_request		mtk_dvfsrc_send_request_rodin
+#define mtk_dvfsrc_query_info		mtk_dvfsrc_query_info_rodin
+
+
 #define MTK_DVFSRC_CMD_BW_REQUEST	0
 #define MTK_DVFSRC_CMD_OPP_REQUEST	1
 #define MTK_DVFSRC_CMD_VCORE_REQUEST	2

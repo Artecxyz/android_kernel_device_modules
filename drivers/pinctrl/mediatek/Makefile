@@ -1,6 +1,42 @@
 # SPDX-License-Identifier: GPL-2.0
 ccflags-y += -I$(srctree)/drivers/pinctrl/mediatek
 
+ccflags-y += -Dmtk_eint_do_init=mtk_eint_do_init_rodin
+ccflags-y += -Dmtk_eint_do_suspend=mtk_eint_do_suspend_rodin
+ccflags-y += -Dmtk_eint_do_resume=mtk_eint_do_resume_rodin
+ccflags-y += -Dmtk_eint_set_debounce=mtk_eint_set_debounce_rodin
+ccflags-y += -Dmtk_eint_find_irq=mtk_eint_find_irq_rodin
+ccflags-y += -Dmtk_hw_set_value=mtk_hw_set_value_rodin
+ccflags-y += -Dmtk_hw_get_value=mtk_hw_get_value_rodin
+ccflags-y += -Dmtk_is_virt_gpio=mtk_is_virt_gpio_rodin
+ccflags-y += -Dmtk_build_eint=mtk_build_eint_rodin
+ccflags-y += -Dmtk_rmw=mtk_rmw_rodin
+ccflags-y += -Dmtk_pinconf_bias_disable_set=mtk_pinconf_bias_disable_set_rodin
+ccflags-y += -Dmtk_pinconf_bias_disable_get=mtk_pinconf_bias_disable_get_rodin
+ccflags-y += -Dmtk_pinconf_bias_set=mtk_pinconf_bias_set_rodin
+ccflags-y += -Dmtk_pinconf_bias_get=mtk_pinconf_bias_get_rodin
+ccflags-y += -Dmtk_pinconf_bias_disable_set_rev1=mtk_pinconf_bias_disable_set_rev1_rodin
+ccflags-y += -Dmtk_pinconf_bias_disable_get_rev1=mtk_pinconf_bias_disable_get_rev1_rodin
+ccflags-y += -Dmtk_pinconf_bias_set_rev1=mtk_pinconf_bias_set_rev1_rodin
+ccflags-y += -Dmtk_pinconf_bias_get_rev1=mtk_pinconf_bias_get_rev1_rodin
+ccflags-y += -Dmtk_pinconf_bias_set_combo=mtk_pinconf_bias_set_combo_rodin
+ccflags-y += -Dmtk_pinconf_bias_get_combo=mtk_pinconf_bias_get_combo_rodin
+ccflags-y += -Dmtk_pinconf_drive_set=mtk_pinconf_drive_set_rodin
+ccflags-y += -Dmtk_pinconf_drive_get=mtk_pinconf_drive_get_rodin
+ccflags-y += -Dmtk_pinconf_drive_set_rev1=mtk_pinconf_drive_set_rev1_rodin
+ccflags-y += -Dmtk_pinconf_drive_get_rev1=mtk_pinconf_drive_get_rev1_rodin
+ccflags-y += -Dmtk_pinconf_drive_set_raw=mtk_pinconf_drive_set_raw_rodin
+ccflags-y += -Dmtk_pinconf_drive_get_raw=mtk_pinconf_drive_get_raw_rodin
+ccflags-y += -Dmtk_pinconf_adv_pull_set=mtk_pinconf_adv_pull_set_rodin
+ccflags-y += -Dmtk_pinconf_adv_pull_get=mtk_pinconf_adv_pull_get_rodin
+ccflags-y += -Dmtk_pinconf_adv_drive_set=mtk_pinconf_adv_drive_set_rodin
+ccflags-y += -Dmtk_pinconf_adv_drive_get=mtk_pinconf_adv_drive_get_rodin
+ccflags-y += -Dmtk_pinconf_adv_drive_set_raw=mtk_pinconf_adv_drive_set_raw_rodin
+ccflags-y += -Dmtk_pinconf_adv_drive_get_raw=mtk_pinconf_adv_drive_get_raw_rodin
+ccflags-y += -Dmtk_paris_pinctrl_probe=mtk_paris_pinctrl_probe_rodin
+ccflags-y += -Dmtk_paris_pinctrl_pm_ops=mtk_paris_pinctrl_pm_ops_rodin
+ccflags-y += -Dmtk_pctrl_show_one_pin=mtk_pctrl_show_one_pin_rodin
+
 # Core
 ifeq ($(CONFIG_DEVICE_MODULES_EINT_MTK),m)
 obj-$(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN) += pinctrl-mtk-v2.o
