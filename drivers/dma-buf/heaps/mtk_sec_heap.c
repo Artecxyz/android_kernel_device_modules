@@ -33,7 +33,12 @@
 #include <pkvm_mgmt/pkvm_mgmt.h>
 #endif
 #include <public/trusted_mem_api.h>
-#include "page_pool.h"
+struct mtk_dmabuf_page_pool;
+struct mtk_dmabuf_page_pool *mtk_dmabuf_page_pool_create(gfp_t gfp_mask,
+							 unsigned int order);
+void mtk_dmabuf_page_pool_destroy(struct mtk_dmabuf_page_pool *pool);
+struct page *mtk_dmabuf_page_pool_alloc(struct mtk_dmabuf_page_pool *pool);
+void mtk_dmabuf_page_pool_free(struct mtk_dmabuf_page_pool *pool, struct page *page);
 #include "mtk_heap_priv.h"
 #include "mtk_heap.h"
 #include "mtk_sec_heap.h"
@@ -59,7 +64,7 @@ static gfp_t order_flags[] = { LOW_ORDER_GFP };
  */
 int orders[1] = { 2 };
 #define NUM_ORDERS ARRAY_SIZE(orders)
-struct dmabuf_page_pool *pools[NUM_ORDERS];
+struct mtk_dmabuf_page_pool *pools[NUM_ORDERS];
 
 static bool smmu_v3_enable;
 int tmem_api_ver;
@@ -439,7 +444,7 @@ static int page_base_free_v2(struct secure_heap_page *sec_heap,
 				break;
 		}
 		if (j < NUM_ORDERS)
-			dmabuf_page_pool_free(pools[j], page);
+			mtk_dmabuf_page_pool_free(pools[j], page);
 		else
 			pr_err("%s error: order %u\n", __func__,
 			       compound_order(page));
@@ -1296,7 +1301,7 @@ static struct page *alloc_largest_available(unsigned long size,
 			continue;
 		if (max_order < orders[i])
 			continue;
-		page = dmabuf_page_pool_alloc(pools[i]);
+		page = mtk_dmabuf_page_pool_alloc(pools[i]);
 		if (!page)
 			continue;
 		return page;
@@ -2215,11 +2220,11 @@ static int mtk_page_heap_create(void)
 
 	/* page pool */
 	for (i = 0; i < NUM_ORDERS; i++) {
-		pools[i] = dmabuf_page_pool_create(order_flags[i], orders[i]);
+		pools[i] = mtk_dmabuf_page_pool_create(order_flags[i], orders[i]);
 		if (IS_ERR(pools[i])) {
 			pr_err("%s: page pool creation failed!\n", __func__);
 			for (j = 0; j < i; j++)
-				dmabuf_page_pool_destroy(pools[j]);
+				mtk_dmabuf_page_pool_destroy(pools[j]);
 			return PTR_ERR(pools[i]);
 		}
 	}

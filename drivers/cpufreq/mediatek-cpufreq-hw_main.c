@@ -319,8 +319,6 @@ static void mtk_cpufreq_register_em(struct cpufreq_policy *policy)
 			true);
 }
 
-extern struct freq_attr *cpufreq_generic_attr[];
-
 static struct cpufreq_driver cpufreq_mtk_hw_driver = {
 	.flags		= CPUFREQ_NEED_INITIAL_FREQ_CHECK |
 			  CPUFREQ_HAVE_GOVERNOR_PER_POLICY |
@@ -333,7 +331,6 @@ static struct cpufreq_driver cpufreq_mtk_hw_driver = {
 	.register_em	= mtk_cpufreq_register_em,
 	.fast_switch	= mtk_cpufreq_hw_fast_switch,
 	.name		= "mtk-cpufreq-hw",
-	.attr		= cpufreq_generic_attr,
 };
 
 static int mtk_cpu_create_freq_table(struct platform_device *pdev,
