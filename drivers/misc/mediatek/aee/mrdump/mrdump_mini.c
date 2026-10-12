@@ -215,7 +215,6 @@ void init_ko_addr_list_late(void)
 }
 #endif
 
-/* copy from fs/binfmt_elf.c */
 static void fill_elf_header(struct elfhdr *elf, int segs)
 {
 	memcpy(elf->e_ident, ELFMAG, SELFMAG);

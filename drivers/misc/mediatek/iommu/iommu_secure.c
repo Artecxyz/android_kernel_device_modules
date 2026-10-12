@@ -17,14 +17,15 @@
 #include <linux/slab.h>
 #include <linux/sched/clock.h>
 #include <linux/export.h>
-#include <linux/soc/mediatek/mtk_sip_svc.h>
+#include <linux/soc/mediatek/mtk_sip_svc_internal.h>
 #include <linux/arm-smccc.h>
 #include "mtk_iommu.h"
 #include "iommu_secure.h"
 #include "iommu_debug.h"
 
-#ifndef MTK_IOMMU_SECURE_CONTROL
-#define MTK_IOMMU_SECURE_CONTROL	MTK_SIP_SMC_CMD(0x514)
+#ifdef MTK_SIP_KERNEL_IOMMU_CONTROL
+_Static_assert(MTK_IOMMU_SECURE_CONTROL == MTK_SIP_KERNEL_IOMMU_CONTROL,
+	       "vendor MTK_IOMMU_SECURE_CONTROL must equal kernel MTK_SIP_KERNEL_IOMMU_CONTROL (0x514)");
 #endif
 
 /*

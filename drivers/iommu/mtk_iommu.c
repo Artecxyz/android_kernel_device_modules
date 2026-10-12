@@ -3076,6 +3076,10 @@ out:
 		dev_err(dev, "%s, can't find mediatek,larbs !\n", __func__);
 		return larb_nr;
 	}
+	if (larb_nr == 0 || larb_nr > MTK_LARB_NR_MAX) {
+		dev_err(dev, "%s, invalid larb count %d !\n", __func__, larb_nr);
+		return -EINVAL;
+	}
 
 	for (i = 0; i < larb_nr; i++) {
 		u32 id;
@@ -3094,6 +3098,12 @@ out:
 		ret = of_property_read_u32(larbnode, "mediatek,larb-id", &id);
 		if (ret)/* The id is consecutive if there is no this property */
 			id = i;
+
+		if (id >= MTK_LARB_NR_MAX) {
+			dev_err(dev, "%s, larb-id %u out of range !\n", __func__, id);
+			of_node_put(larbnode);
+			return -EINVAL;
+		}
 
 		disp_power_on |= of_property_read_bool(larbnode, "init-power-on");
 
