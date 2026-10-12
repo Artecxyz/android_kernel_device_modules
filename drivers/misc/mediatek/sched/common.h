@@ -7,6 +7,7 @@
 
 #include <linux/topology.h>
 #include <linux/sched/topology.h>
+#include <linux/sched/task.h>
 
 #define MTK_VENDOR_DATA_SIZE_TEST(mstruct, kstruct)		\
 	BUILD_BUG_ON(sizeof(mstruct) > (sizeof(u64) *		\
@@ -141,6 +142,35 @@ struct mtk_tg {
 	struct cgrp_tg		cgrp_tg;
 	struct vip_task_group vtg;
 };
+
+#define MTK_VENDOR_DATA_SIZE_MAX_TEST(mstruct) \
+	static_assert(sizeof(mstruct) <= CONFIG_GKI_TASK_STRUCT_VENDOR_SIZE_MAX, \
+		      #mstruct " exceeds CONFIG_GKI_TASK_STRUCT_VENDOR_SIZE_MAX")
+
+MTK_VENDOR_DATA_SIZE_MAX_TEST(struct mtk_task);
+
+static __always_inline struct mtk_task *mtk_task_of(const struct task_struct *p)
+{
+	return (struct mtk_task *)android_task_vendor_data((struct task_struct *)p);
+}
+
+static __always_inline bool mtk_task_data_ok(void)
+{
+	return arch_task_struct_size >=
+	       (int)(sizeof(struct task_struct) + sizeof(struct mtk_task));
+}
+
+#define MTK_TASK_DATA_ABSENT()	unlikely(!mtk_task_data_ok())
+
+#define mtk_task_data_guard_fail(tag)							\
+do {												\
+	pr_err("%s: task_struct tail size %d bytes < required %d bytes -- boot cmdline must include "\
+	       "android_arch_task_struct_size=%d (max %d); skipping hook registration\n", \
+	       (tag), arch_task_struct_size,				\
+	       (int)(sizeof(struct task_struct) + sizeof(struct mtk_task)),\
+	       (int)(sizeof(struct task_struct) + sizeof(struct mtk_task)),\
+	       CONFIG_GKI_TASK_STRUCT_VENDOR_SIZE_MAX);		\
+} while (0)
 
 struct sugov_rq_data {
 	short int uclamp[UCLAMP_CNT];

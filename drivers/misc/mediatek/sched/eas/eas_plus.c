@@ -1154,12 +1154,14 @@ int set_util_est_ctrl(bool enable)
 
 int set_cpus_allowed_ptr_by_kernel(struct task_struct *p, const struct cpumask *new_mask)
 {
+	if (MTK_TASK_DATA_ABSENT())
+		return -ENODEV;
 	struct cpumask *kernel_allowed_mask;
 	int ret;
 
 	if (!p)
 		return -EINVAL;
-	kernel_allowed_mask = &((struct mtk_task *) p->android_vendor_data1)->kernel_allowed_mask;
+	kernel_allowed_mask = &(mtk_task_of(p))->kernel_allowed_mask;
 	cpumask_copy(kernel_allowed_mask, new_mask);
 	ret = set_cpus_allowed_ptr(p, new_mask);
 	return ret;

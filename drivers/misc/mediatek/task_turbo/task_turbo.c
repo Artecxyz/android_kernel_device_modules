@@ -2325,6 +2325,10 @@ static void tt_tick(void *data, struct rq *rq)
 
 static int __init init_task_turbo(void)
 {
+	if (MTK_TASK_DATA_ABSENT()) {
+		mtk_task_data_guard_fail("task_turbo");
+		return -ENODEV;
+	}
 	int ret, ret_erri_line;
 
 	ret = register_trace_android_rvh_rtmutex_prepare_setprio(

@@ -225,7 +225,7 @@ void mtk_check_d_tasks(void *data, struct task_struct *p,
 {
 	unsigned long pending_stime = 0;
 	unsigned long switch_count = p->nvcsw + p->nivcsw;
-	struct mig_task_struct *migts = &((struct mtk_task *)p->android_vendor_data1)->mig_task;
+	struct mig_task_struct *migts = &(mtk_task_of(p))->mig_task;
 	struct cpumask cpus;
 	struct set_affinity_pending *my_pending = NULL;
 	struct task_struct *dest_task;
@@ -386,7 +386,7 @@ static void mtk_post_init_entity_util_avg(void *data, struct sched_entity *se)
 static void mtk_set_cpus_allowed_ptr(void *data, struct task_struct *p,
 	struct affinity_context *ctx, bool *skip_user_ptr)
 {
-	struct cpumask *kernel_allowed_mask = &((struct mtk_task *) p->android_vendor_data1)->kernel_allowed_mask;
+	struct cpumask *kernel_allowed_mask = &(mtk_task_of(p))->kernel_allowed_mask;
 	struct rq *rq = task_rq(p);
 	cpumask_t new_mask;
 
@@ -998,8 +998,12 @@ static int __init mtk_scheduler_init(void)
 	struct proc_dir_entry *pe, *parent;
 	int ret = 0;
 
-	MTK_VENDOR_DATA_SIZE_TEST(struct mtk_task, struct task_struct);
+	MTK_VENDOR_DATA_SIZE_MAX_TEST(struct mtk_task);
 	MTK_VENDOR_DATA_SIZE_TEST(struct mtk_tg, struct task_group);
+	if (MTK_TASK_DATA_ABSENT()) {
+		mtk_task_data_guard_fail("mtk_sched");
+		return -ENODEV;
+	}
 
 	/* build cpu_array for hints-based gear search*/
 	init_cpu_array();
