@@ -155,7 +155,7 @@ struct dmabuf_page_pool *dmabuf_page_pool_create(gfp_t gfp_mask, unsigned int or
 		pool->count[i] = 0;
 		INIT_LIST_HEAD(&pool->items[i]);
 	}
-	pool->gfp_mask = gfp_mask | __GFP_COMP;
+	pool->gfp_mask = gfp_mask | (order ? __GFP_COMP : 0);
 	pool->order = order;
 	spin_lock_init(&pool->lock);
 
@@ -279,16 +279,21 @@ static unsigned long dmabuf_page_pool_shrink_scan(struct shrinker *shrinker,
 	return dmabuf_page_pool_shrink(sc->gfp_mask, sc->nr_to_scan);
 }
 
-struct shrinker pool_shrinker = {
-	.count_objects = dmabuf_page_pool_shrink_count,
-	.scan_objects = dmabuf_page_pool_shrink_scan,
-	.seeks = DEFAULT_SEEKS,
-	.batch = 0,
-};
-
 static int dmabuf_page_pool_init_shrinker(void)
 {
-	return register_shrinker(&pool_shrinker, "dmabuf-page-pool-shrinker");
+	struct shrinker *shrinker;
+
+	shrinker = shrinker_alloc(0, "dmabuf-page-pool");
+	if (!shrinker)
+		return -ENOMEM;
+
+	shrinker->count_objects = dmabuf_page_pool_shrink_count;
+	shrinker->scan_objects = dmabuf_page_pool_shrink_scan;
+	shrinker->seeks = DEFAULT_SEEKS;
+	shrinker->batch = 0;
+	shrinker_register(shrinker);
+
+	return 0;
 }
 module_init(dmabuf_page_pool_init_shrinker);
 MODULE_LICENSE("GPL v2");
