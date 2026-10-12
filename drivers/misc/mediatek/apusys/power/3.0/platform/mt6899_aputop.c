@@ -605,9 +605,20 @@ out:
 static int mt6899_apu_top_on(struct device *dev)
 {
 	int ret = 0;
+	u32 val;
 
 	if (apupw.env < MP)
 		return 0;
+
+	apu_writel(0x00000100, apupw.regs[apu_rpc] + APU_RPC_TOP_CON);
+	ret = readl_relaxed_poll_timeout_atomic(
+			apupw.regs[apu_rpc] + APU_RPC_INTF_PWR_RDY,
+			val, (val & 0x1UL), 50, 1000);
+	if (ret) {
+		pr_info("%s: APU RPC not ready after wake poll (ret %d, RDY 0x%x)\n",
+			__func__, ret, val);
+		return ret;
+	}
 
 	if (log_lvl)
 		pr_info("%s +\n", __func__);
