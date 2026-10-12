@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0
+config XIAOMI_BOOTMONITOR
+	tristate "Xiaomi boot monitor"
+	depends on MTPROF
+	default n
+	help
+	  Xiaomi boot-time monitor: follows the boot stage sequence recorded
+	  by the bootprof logger, keeps a per-stage timeout/error ledger and
+	  dumps the ramoops pmsg console plus the bootprof log into the
+	  blackbox partition when the unit boots after a boot failure.
+
+	  Xiaomi bootmonitor driver (depends on MTPROF for bootprof exports).
