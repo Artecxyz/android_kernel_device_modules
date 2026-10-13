@@ -62,6 +62,11 @@ void attach_tasks_clone(struct list_head *tasks, struct rq *rq)
 		p = list_first_entry(tasks, struct task_struct, se.group_node);
 		list_del_init(&p->se.group_node);
 
+		if (WARN_ON_ONCE(p == rq->idle)) {
+			WRITE_ONCE(p->on_rq, TASK_ON_RQ_QUEUED);
+			continue;
+		}
+
 		WARN_ON(task_rq(p) != rq);
 		activate_task(rq, p, 0);
 	}
@@ -123,6 +128,10 @@ static void migrate_tasks(struct rq *dead_rq, struct rq_flags *rf)
 			if (next && next != RETRY_TASK)
 				break;
 		}
+
+		if (!next || next == RETRY_TASK || next == rq->idle)
+			break;
+
 		/* prevent warn on rq_pin_lock() */
 		if (rq->balance_callback && rq->balance_callback != &balance_push_callback)
 			rq->balance_callback = NULL;
