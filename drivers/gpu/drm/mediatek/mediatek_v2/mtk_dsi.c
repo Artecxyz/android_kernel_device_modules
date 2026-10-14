@@ -6075,10 +6075,7 @@ static void mtk_output_dsi_disable(struct mtk_dsi *dsi, struct cmdq_pkt *cmdq_ha
 		mi_disp_err_flag_esd_check_switch(&dsi->ddp_comp.mtk_crtc->base, false);
 #endif
 		drm_panel_disable(dsi->panel);
-		if (false) {
-			DRM_ERROR("failed to disable the panel\n");
-			return;
-		}
+		dsi->panel->enabled = false;
 	}
 	dsi->pending_switch = skip_panel_switch;
 
@@ -6127,6 +6124,7 @@ SKIP_WAIT_FRAME_DONE:
 	if (dsi->panel) {
 		if ((!new_doze_state && !skip_panel_switch) || force_lcm_update) {
 			drm_panel_unprepare(dsi->panel);
+			dsi->panel->prepared = false;
 #ifdef CONFIG_MI_DISP
 			{
 				mi_dsi_panel_mi_cfg_state_update(dsi, MI_DISP_DPMS_POWERDOWN);
