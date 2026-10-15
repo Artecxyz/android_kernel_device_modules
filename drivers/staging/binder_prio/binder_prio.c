@@ -222,7 +222,6 @@ struct ctl_table binder_prio_table[] = {
 		.proc_handler   = proc_dointvec,
 		.extra1         = SYSCTL_ZERO,
 	},
-	{ },
 };
 
 int __init binder_prio_init(void)
@@ -233,7 +232,8 @@ int __init binder_prio_init(void)
 
 	register_trace_android_vh_binder_proc_transaction_finish(extend_android_vh_binder_proc_transaction_finish, NULL);
 
-	sysctl_header = register_sysctl("binder_prio", binder_prio_table);
+	sysctl_header = register_sysctl_sz("binder_prio", binder_prio_table,
+				   ARRAY_SIZE(binder_prio_table));
 	if (!sysctl_header) {
 		pr_err("binder_prio: register_sysctl_table failed\n");
 	}
