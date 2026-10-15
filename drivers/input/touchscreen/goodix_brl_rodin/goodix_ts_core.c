@@ -3545,6 +3545,8 @@ void goodix_ic_switch_mode(u8 _gesture_type)
 	}
 #endif // TOUCH_TRUSTED_SUPPORT
 
+	gesture_type = ((_gesture_type & 0x1) << 2) | ((_gesture_type >> 1) & 0x3);
+
 	if (scp_tp_param.param0 == 3) {
 		ts_info("[scp-tp]: goodix_ic_switch_mode, cur_gesture=0x%x", gesture_type);
 		scp_tp_ipi_send(5, gesture_type,
@@ -3564,13 +3566,6 @@ void goodix_ic_switch_mode(u8 _gesture_type)
 	ts_debug("fod is 0x%x", driver_get_touch_mode_common(TOUCH_ID, Touch_Fod_Enable));
 	ts_debug("gesture enabled is 0x%x", core_data->gesture_enabled);
 	mutex_lock(&core_data->core_mutex);
-	if (_gesture_type & GESTURE_SINGLETAP_EVENT)
-		gesture_type |= SINGLE_TAP_EN;
-	if (_gesture_type & GESTURE_DOUBLETAP_EVENT)
-		gesture_type |= DOUBLE_TAP_EN;
-	if (_gesture_type & GESTURE_LONGPRESS_EVENT)
-		gesture_type |= FOD_EN;
-
 	if (core_data->gesture_enabled != gesture_type) {
 		ts_info("gesture enable changed from 0x%x to 0x%x", core_data->gesture_enabled, gesture_type);
 		core_data->gesture_enabled = gesture_type;
@@ -4439,12 +4434,12 @@ static int goodix_ts_probe(struct platform_device *pdev)
 
 	init_touch_irq(TOUCH_ID, bus_interface->dev->of_node);
 
-	scp_tp_param.param0 = 1;
-	scp_tp_param.unknown_04 = 0;
-	scp_tp_param.field_08 = 0;
-	scp_tp_param.unknown_0c = 32;
-	scp_tp_param.unknown_14[2] = 0;
-	scp_tp_param.unknown_14[3] = 2500;
+	scp_tp_param.unknown_04 = 1;
+	scp_tp_param.field_08 = core_data->ic_info.misc.touch_data_addr;
+	scp_tp_param.unknown_0c = core_data->ic_info.misc.cmd_addr;
+	scp_tp_param.field_10 = 32;
+	scp_tp_param.unknown_14[3] = core_data->ic_info.misc.frame_data_addr;
+	scp_tp_param.unknown_14[4] = 2500;
 
 	ts_info("mtk_scp_touch_init in probe");
 
