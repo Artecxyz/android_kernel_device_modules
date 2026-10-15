@@ -4696,13 +4696,13 @@ if (ts_data->fts_tp_class == NULL) {
 
 	fts_init_xiaomi_touchfeature_v3(ts_data);
 
-	fts_scp_tp_param.param0 = 2;
-	fts_scp_tp_param.unknown_04 = 211;
-	fts_scp_tp_param.unknown_0c = 26;
-	fts_scp_tp_param.unknown_14[0] = 225;
-	fts_scp_tp_param.unknown_14[1] = 9;
-	fts_scp_tp_param.unknown_14[2] = 1;
-	fts_scp_tp_param.unknown_14[3] = 0;
+	fts_scp_tp_param.unknown_04 = 2;
+	fts_scp_tp_param.field_08 = 211;
+	fts_scp_tp_param.field_10 = 26;
+	fts_scp_tp_param.unknown_14[1] = 225;
+	fts_scp_tp_param.unknown_14[2] = 9;
+	fts_scp_tp_param.unknown_14[3] = 1;
+	fts_scp_tp_param.unknown_14[4] = ts_data->touch_size;
 
 	FTS_INFO("mtk_scp_touch_init in probe");
 

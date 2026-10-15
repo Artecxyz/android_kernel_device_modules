@@ -324,7 +324,7 @@ int fts_gesture_readdata(struct fts_ts_data *ts_data, u8 *touch_buf)
 	int ret = 0;
 	int i = 0;
 	int index = 0;
-	u8 buf[FTS_GESTURE_DATA_LEN] = { 0 };
+	u8 buf[FTS_GESTURE_DATA_LEN + 2] = { 0 };
 	struct input_dev *input_dev = ts_data->input_dev;
 	struct fts_gesture_st *gesture = &fts_gesture_data;
 	if (!ts_data->gesture_support) {
@@ -333,7 +333,7 @@ int fts_gesture_readdata(struct fts_ts_data *ts_data, u8 *touch_buf)
 	}
 	FTS_INFO("scptp_cur_state=%d\n", fts_scp_tp_param.param0);
 	if (fts_scp_tp_param.param0 == 3) {
-		memcpy(buf, fts_scp_tp_param.gesture_data, FTS_GESTURE_DATA_LEN);
+		memcpy(&buf[2], fts_scp_tp_param.gesture_data, FTS_GESTURE_DATA_LEN);
 	} else if (ts_data->gesture_bmode == GESTURE_BM_TOUCH) {
 		if (touch_buf)
 			memcpy(buf, touch_buf + FTS_TOUCH_DATA_LEN, FTS_GESTURE_DATA_LEN);
@@ -488,13 +488,10 @@ int fts_gesture_suspend(struct fts_ts_data *ts_data)
 			break;
 	}
 #ifdef FTS_TOUCHSCREEN_FOD
-	if (ts_data->fod_status != -1 && ts_data->fod_status != 0) {
-		ret = fts_fod_reg_write(FTS_REG_GESTURE_DOUBLETAP_ON, true);
-		if (ret) {
-			FTS_ERROR("[GESTURE]Enter into gesture(suspend) failed!\n");
-			// fts_gesture_data.active = DISABLE;
-			return -EIO;
-		}
+	ret = fts_fod_reg_write(FTS_REG_GESTURE_DOUBLETAP_ON, true);
+	if (ret) {
+		FTS_ERROR("[GESTURE]Enter into gesture(suspend) failed!\n");
+		return -EIO;
 	}
 #endif
 	if (i >= 5)
