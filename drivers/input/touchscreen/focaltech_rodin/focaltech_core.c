@@ -1656,7 +1656,8 @@ static irqreturn_t fts_irq_handler(int irq, void *data)
             FTS_ERROR("read palm data error\n");
         } else if (palm_value <= 1) {
             update_palm_sensor_value_common(palm_value);
-            FTS_INFO("update palm data:0x%02X", palm_value);
+            if (palm_value == 1)
+                FTS_INFO("update palm data:0x%02X", palm_value);
         }
     }
 
