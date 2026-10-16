@@ -74,6 +74,8 @@ struct mtk_dmabuf_page_pool {
 	u64 refill_time;
 	u64 shrink_time;
 	u64 log_time;
+
+	bool is_reserve_pool;
 };
 
 struct mtk_dmabuf_page_pool *mtk_dmabuf_page_pool_create(gfp_t gfp_mask,
@@ -99,5 +101,18 @@ int mtk_dmabuf_page_pool_do_shrink(struct mtk_dmabuf_page_pool *pool, gfp_t gfp_
 				   int nr_to_scan);
 
 int mtk_cache_pool_init(void);
+
+#define RESERVE_ORDER0_FLOOR		0x6400
+#define RESERVE_ORDER4_FLOOR		0x780
+#define RESERVE_POOL_CAP_CHUNKS		0x6400
+#define RESERVE_SMALLRAM_PAGES		0x180000	/* shrink guard only above 6G */
+#define RESERVE_BIGRAM_PAGES		0x200000	/* big-RAM config only above 8G */
+#define RESERVE_REFILL_INTERVAL_NS	10000000LL	/* 10s re-arm throttle */
+#define RESERVE_FREE_AREA_SCAN_MAX	10
+
+extern bool reserve_pool_enable;
+
+struct page *mtk_dmabuf_page_pool_remove_locked(struct mtk_dmabuf_page_pool *pool,
+						int index);
 
 #endif /* _MTK_DMABUF_PAGE_POOL_H */
