@@ -387,7 +387,6 @@ static void mtk_set_cpus_allowed_ptr(void *data, struct task_struct *p,
 	struct affinity_context *ctx, bool *skip_user_ptr)
 {
 	struct cpumask *kernel_allowed_mask = &(mtk_task_of(p))->kernel_allowed_mask;
-	struct rq *rq = task_rq(p);
 	cpumask_t new_mask;
 
 	// not set or invalid cpu mask
@@ -402,10 +401,9 @@ static void mtk_set_cpus_allowed_ptr(void *data, struct task_struct *p,
 
 	if (p->user_cpus_ptr &&
 		!(ctx->flags & (SCA_USER | SCA_MIGRATE_ENABLE | SCA_MIGRATE_DISABLE)) &&
-		cpumask_and(rq->scratch_mask, ctx->new_mask, p->user_cpus_ptr)) {
+		cpumask_intersects(ctx->new_mask, p->user_cpus_ptr)) {
 		*skip_user_ptr = true;
-		cpumask_copy(rq->scratch_mask, kernel_allowed_mask);
-		ctx->new_mask = rq->scratch_mask;
+		ctx->new_mask = kernel_allowed_mask;
 		}
 	if (trace_sched_skip_user_enabled() && p->user_cpus_ptr && !cpumask_empty(kernel_allowed_mask)){
 		cpumask_copy(&new_mask, ctx->new_mask);

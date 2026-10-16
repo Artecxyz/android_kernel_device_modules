@@ -34,7 +34,8 @@ unsigned long get_cpu_power(unsigned int mtk_em, unsigned int get_lkg,
 	unsigned long freq, unsigned long max_util)
 {
 	unsigned long sum_util;
-	struct em_perf_state *ps;
+	struct em_perf_state *states;
+	unsigned long cost;
 	int i;
 
 	if (get_cpu_power_hook) {
@@ -53,9 +54,13 @@ unsigned long get_cpu_power(unsigned int mtk_em, unsigned int get_lkg,
 	}
 
 	sum_util = data[0];
-	i = em_pd_get_efficient_state(pd->em_table->state, pd, max_util);
-	ps = &pd->em_table->state[i];
-	return ps->cost * sum_util;
+	rcu_read_lock();
+	states = em_perf_state_from_pd(pd);
+	i = em_pd_get_efficient_state(states, pd, max_util);
+	cost = states[i].cost;
+	rcu_read_unlock();
+
+	return cost * sum_util;
 }
 
 unsigned long (*get_cpu_pwr_eff_hook)(int cpu, unsigned long pd_freq, int quant, int wl,
