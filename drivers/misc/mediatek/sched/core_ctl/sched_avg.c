@@ -650,7 +650,7 @@ void pelt_se_tp(void *data, struct sched_entity *se)
 		return;
 	}
 
-	if (entity_is_task(se) && se->on_rq) {
+	if (entity_is_task(se) && se->on_rq && !se->sched_delayed) {
 		p = task_of(se);
 		cpu = cpu_of(task_rq(p));
 

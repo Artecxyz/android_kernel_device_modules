@@ -1044,14 +1044,7 @@ static void account_vip_runtime(struct rq *rq, struct task_struct *curr)
 
 	lockdep_assert_held(&rq->__lock);
 
-	/*
-	 * RQ clock update happens in tick path in the scheduler.
-	 * Since we drop the lock in the scheduler before calling
-	 * into vendor hook, it is possible that update flags are
-	 * reset by another rq lock and unlock. Do the update here
-	 * if required.
-	 */
-	if (!(rq->clock_update_flags & RQCF_UPDATED))
+	if (rq->clock_update_flags < RQCF_UPDATED)
 		update_rq_clock(rq);
 
 	/* sum_exec_snapshot can be ahead. See below increment */
@@ -1337,7 +1330,8 @@ void vip_push_runnable(struct rq *src_rq)
 
 	if ((task_rq(task_to_pushed) != src_rq) ||
 		(cpu_rq(task_cpu(task_to_pushed))->curr->pid == task_to_pushed->pid) ||
-		(!mtk_task_migratable(task_to_pushed)))
+		(!mtk_task_migratable(task_to_pushed)) ||
+		is_migration_disabled(task_to_pushed))
 		goto unlock;
 
 	/* de-queue from curr rq */
@@ -1353,7 +1347,7 @@ void vip_push_runnable(struct rq *src_rq)
 	update_rq_clock(dst_rq);
 	lockdep_assert_rq_held(dst_rq);
 	activate_task(dst_rq, task_to_pushed, ENQUEUE_NOCLOCK);
-	dst_rq->curr->sched_class->wakeup_preempt(dst_rq, task_to_pushed, 0);
+	wakeup_preempt(dst_rq, task_to_pushed, 0);
 
 	trace_sched_force_migrate(task_to_pushed, new_cpu, MIGR_SWITCH_PUSH_VIP);
 
