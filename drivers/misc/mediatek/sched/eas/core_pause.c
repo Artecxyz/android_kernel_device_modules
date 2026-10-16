@@ -27,6 +27,7 @@
 #include "sched_sys_common.h"
 #include <linux/types.h>
 #include "eas_plus.h"
+#include "common.h"
 #include "eas_trace.h"
 
 #ifdef CONFIG_HOTPLUG_CPU
@@ -44,32 +45,109 @@ struct pause_thread_data drain_data = {
 
 struct task_struct *pause_drain_thread;
 
-void detach_one_task_clone(struct task_struct *p, struct rq *rq, struct list_head *tasks)
+static inline bool mtk_cpu_allowed(struct task_struct *p, int cpu)
 {
-	lockdep_assert_rq_held(rq);
+	bool allowed = true;
 
-	deactivate_task(rq, p, DEQUEUE_NOCLOCK);
-	list_add(&p->se.group_node, tasks);
+	if (!task_allowed_on_cpu(p, cpu))
+		return false;
+
+	if (is_migration_disabled(p))
+		return cpu_online(cpu);
+
+	trace_android_rvh_is_cpu_allowed(p, cpu, &allowed);
+
+	if (!(p->flags & PF_KTHREAD))
+		return cpu_active(cpu) && allowed;
+
+	if (is_per_cpu_kthread(p))
+		return cpu_online(cpu);
+
+	if (!allowed)
+		return false;
+
+	if (cpu_dying(cpu))
+		return false;
+
+	return cpu_online(cpu);
 }
 
-void attach_tasks_clone(struct list_head *tasks, struct rq *rq)
+static struct task_struct *drain_pick_cfs(struct rq *rq)
 {
 	struct task_struct *p;
 
 	lockdep_assert_rq_held(rq);
 
-	while (!list_empty(tasks)) {
-		p = list_first_entry(tasks, struct task_struct, se.group_node);
-		list_del_init(&p->se.group_node);
-
-		if (WARN_ON_ONCE(p == rq->idle)) {
-			WRITE_ONCE(p->on_rq, TASK_ON_RQ_QUEUED);
+	list_for_each_entry(p, &rq->cfs_tasks, se.group_node) {
+		if (task_on_cpu(rq, p))
 			continue;
-		}
-
-		WARN_ON(task_rq(p) != rq);
-		activate_task(rq, p, 0);
+		if (!mtk_task_migratable(p))
+			continue;
+		if (mtk_cpu_allowed(p, rq->cpu))
+			continue;
+		return p;
 	}
+
+	return NULL;
+}
+
+static struct task_struct *drain_pick_rt(struct rq *rq)
+{
+	struct rt_rq *rt_rq = &rq->rt;
+	struct sched_rt_entity *rt_se;
+	struct task_struct *p;
+	int prio;
+
+	lockdep_assert_rq_held(rq);
+
+	for_each_set_bit(prio, rt_rq->active.bitmap, MAX_RT_PRIO) {
+		list_for_each_entry(rt_se, &rt_rq->active.queue[prio], run_list) {
+			p = container_of(rt_se, struct task_struct, rt);
+
+			if (task_on_cpu(rq, p) || !mtk_task_migratable(p) ||
+			    mtk_cpu_allowed(p, rq->cpu))
+				continue;
+
+			return p;
+		}
+	}
+
+	return NULL;
+}
+
+static struct task_struct *drain_pick_dl(struct rq *rq, struct rq_flags *rf)
+{
+	struct task_struct *p;
+
+	lockdep_assert_rq_held(rq);
+
+	if (!sched_dl_runnable(rq))
+		return NULL;
+
+	p = dl_sched_class.pick_task(rq, rf);
+	if (!p || p == RETRY_TASK)
+		return NULL;
+
+	if (task_on_cpu(rq, p) || !mtk_task_migratable(p) ||
+	    mtk_cpu_allowed(p, rq->cpu))
+		return NULL;
+
+	return p;
+}
+
+static struct task_struct *drain_pick_task(struct rq *rq, struct rq_flags *rf)
+{
+	struct task_struct *p;
+
+	p = drain_pick_cfs(rq);
+	if (p)
+		return p;
+
+	p = drain_pick_rt(rq);
+	if (p)
+		return p;
+
+	return drain_pick_dl(rq, rf);
 }
 
 static inline void
@@ -80,33 +158,57 @@ rq_relock(struct rq *rq, struct rq_flags *rf)
 	rq_repin_lock(rq, rf);
 }
 
-static void migrate_tasks(struct rq *dead_rq, struct rq_flags *rf)
+enum drain_act {
+	DRAIN_MOVED,
+	DRAIN_GONE,
+	DRAIN_BLOCKED,
+};
+
+static enum drain_act drain_push(struct rq **rqp, struct rq_flags *rf,
+				 const struct rq_flags *orf, struct task_struct *p)
 {
-	struct rq *rq = dead_rq;
-	struct task_struct *next, *stop = rq->stop;
-	LIST_HEAD(percpu_kthreads);
-	unsigned int num_pinned_kthreads = 0;
-	struct rq_flags orf = *rf;
+	struct rq *dead_rq = *rqp;
+	struct rq *next_rq;
 	int dest_cpu;
-	const struct sched_class *class;
-	struct rq_flags prf = { };
+	enum drain_act act = DRAIN_MOVED;
 
-	/*
-	 * Fudge the rq selection such that the below task selection loop
-	 * doesn't get stuck on the currently eligible stop task.
-	 *
-	 * We're currently inside stop_machine() and the rq is either stuck
-	 * in the stop_machine_cpu_stop() loop, or we're executing this code,
-	 * either way we should never end up calling schedule() until we're
-	 * done here.
-	 */
-	rq->stop = NULL;
+	rq_unlock(dead_rq, rf);
+	raw_spin_lock(&p->pi_lock);
+	rq_relock(dead_rq, rf);
 
-	/*
-	 * put_prev_task() and pick_next_task() sched
-	 * class method both need to have an up-to-date
-	 * value of rq->clock[_task]
-	 */
+	if (task_rq(p) != dead_rq || !mtk_task_migratable(p) ||
+	    task_on_cpu(dead_rq, p)) {
+		act = DRAIN_GONE;
+		goto out_unlock;
+	}
+
+	dest_cpu = select_fallback_rq(cpu_of(dead_rq), p);
+	if (dest_cpu == cpu_of(dead_rq)) {
+		act = DRAIN_BLOCKED;
+		goto out_unlock;
+	}
+
+	next_rq = __migrate_task(dead_rq, rf, p, dest_cpu);
+	if (next_rq == dead_rq) {
+		act = DRAIN_BLOCKED;
+		goto out_unlock;
+	}
+
+	rq_unlock(next_rq, rf);
+	*rf = *orf;
+	*rqp = dead_rq;
+	rq_relock(dead_rq, rf);
+
+out_unlock:
+	raw_spin_unlock(&p->pi_lock);
+	return act;
+}
+
+static void drain_rq(struct rq *rq, struct rq_flags *rf)
+{
+	struct rq_flags orf = *rf;
+	struct task_struct *p;
+
 	update_rq_clock(rq);
 
 #ifdef CONFIG_SCHED_DEBUG
@@ -115,84 +217,13 @@ static void migrate_tasks(struct rq *dead_rq, struct rq_flags *rf)
 #endif
 
 	for (;;) {
-		/*
-		 * There's this thread running, bail when that's the only
-		 * remaining thread:
-		 */
-		if (rq->nr_running == 1)
+		p = drain_pick_task(rq, rf);
+		if (!p)
 			break;
 
-		next = NULL;
-		for_each_active_class(class) {
-			next = class->pick_task(rq, &prf);
-			if (next && next != RETRY_TASK)
-				break;
-		}
-
-		if (!next || next == RETRY_TASK || next == rq->idle)
+		if (drain_push(&rq, rf, &orf, p) == DRAIN_BLOCKED)
 			break;
-
-		/* prevent warn on rq_pin_lock() */
-		if (rq->balance_callback && rq->balance_callback != &balance_push_callback)
-			rq->balance_callback = NULL;
-
-		/*
-		 * Argh ... no iterator for tasks, we need to remove the
-		 * kthread from the run-queue to continue.
-		 */
-
-		if (is_per_cpu_kthread(next)) {
-			detach_one_task_clone(next, rq, &percpu_kthreads);
-			num_pinned_kthreads += 1;
-			continue;
-		}
-
-		/*
-		 * Rules for changing task_struct::cpus_mask are holding
-		 * both pi_lock and rq->lock, such that holding either
-		 * stabilizes the mask.
-		 *
-		 * Drop rq->lock is not quite as disastrous as it usually is
-		 * because !cpu_active at this point, which means load-balance
-		 * will not interfere. Also, stop-machine.
-		 */
-		rq_unlock(rq, rf);
-		raw_spin_lock(&next->pi_lock);
-		rq_relock(rq, rf);
-
-		/*
-		 * Since we're inside stop-machine, _nothing_ should have
-		 * changed the task, WARN if weird stuff happened, because in
-		 * that case the above rq->lock drop is a fail too.
-		 */
-		if (task_rq(next) != rq || !task_on_rq_queued(next)) {
-			raw_spin_unlock(&next->pi_lock);
-			continue;
-		}
-
-		/* Find suitable destination for @next, with force if needed. */
-		dest_cpu = select_fallback_rq(dead_rq->cpu, next);
-
-		if (cpu_of(rq) != dest_cpu && !is_migration_disabled(next)) {
-			rq = __migrate_task(rq, rf, next, dest_cpu);
-			if (rq != dead_rq) {
-				rq_unlock(rq, rf);
-				rq = dead_rq;
-				*rf = orf;
-				rq_relock(rq, rf);
-			}
-		} else {
-			detach_one_task_clone(next, rq, &percpu_kthreads);
-			num_pinned_kthreads += 1;
-		}
-
-		raw_spin_unlock(&next->pi_lock);
 	}
-
-	if (num_pinned_kthreads > 0)
-		attach_tasks_clone(&percpu_kthreads, rq);
-
-	rq->stop = stop;
 }
 
 int drain_rq_cpu_stop(void *data)
@@ -201,7 +232,7 @@ int drain_rq_cpu_stop(void *data)
 	struct rq_flags rf;
 
 	rq_lock_irqsave(rq, &rf);
-	migrate_tasks(rq, &rf);
+	drain_rq(rq, &rf);
 	rq_unlock_irqrestore(rq, &rf);
 
 	return 0;
