@@ -1219,8 +1219,13 @@ void vip_dequeue_task(void *unused, struct rq *rq, struct task_struct *p, int fl
 			bool *dequeue_task_result)
 {
 	struct vip_task_struct *vts = &(mtk_task_of(p))->vip_task;
+	bool delayed;
+
 	if (unlikely(!vip_enable))
 		return;
+
+	delayed = !dequeue_task_result || !*dequeue_task_result ||
+		  p->se.sched_delayed;
 
 	if (link_with_others(&vts->vip_list))
 		deactivate_vip_task(p, rq);
@@ -1232,7 +1237,7 @@ void vip_dequeue_task(void *unused, struct rq *rq, struct task_struct *p, int fl
 	 * runqueue.
 	 */
 
-	if (READ_ONCE(p->__state) != TASK_RUNNING)
+	if (!delayed && READ_ONCE(p->__state) != TASK_RUNNING)
 		vts->total_exec = 0;
 }
 
@@ -1366,7 +1371,7 @@ void vip_sched_switch(struct task_struct *prev, struct task_struct *next, struct
 	if (!task_is_vip(prev, NOT_VIP))
 		return;
 
-	if (READ_ONCE(prev->__state) != TASK_RUNNING)
+	if (!mtk_task_migratable(prev))
 		return;
 
 	if (next->prio == 0)
