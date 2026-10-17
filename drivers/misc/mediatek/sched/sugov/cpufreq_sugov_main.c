@@ -151,6 +151,11 @@ static bool sugov_should_update_freq(struct sugov_policy *sg_policy, u64 time)
 	if (unlikely(sg_policy->limits_changed)) {
 		sg_policy->limits_changed = false;
 		sg_policy->need_freq_update = true;
+
+		smp_mb();
+
+		return true;
+	} else if (sg_policy->need_freq_update) {
 		return true;
 	}
 	/* No need to recalculate next freq for min_rate_limit_us
@@ -654,8 +659,8 @@ static unsigned long sugov_iowait_apply(struct sugov_cpu *sg_cpu, u64 time,
  */
 static inline void ignore_dl_rate_limit(struct sugov_cpu *sg_cpu)
 {
-	if (cpu_bw_dl(cpu_rq(sg_cpu->cpu)) > sg_cpu->bw_dl)
-		sg_cpu->sg_policy->limits_changed = true;
+	if (cpu_bw_dl(cpu_rq(sg_cpu->cpu)) > sg_cpu->bw_min)
+		sg_cpu->sg_policy->need_freq_update = true;
 }
 
 #if IS_ENABLED(CONFIG_MTK_OPP_MIN)
@@ -1247,6 +1252,8 @@ static void sugov_limits(struct cpufreq_policy *policy)
 		cpufreq_policy_apply_limits(policy);
 		mutex_unlock(&sg_policy->work_lock);
 	}
+
+	smp_wmb();
 
 	WRITE_ONCE(sg_policy->limits_changed, true);
 	if (trace_sugov_ext_limits_changed_enabled())
