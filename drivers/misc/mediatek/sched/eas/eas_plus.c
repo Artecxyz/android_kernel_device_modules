@@ -286,15 +286,13 @@ int pd_get_efficient_state_opp(struct em_perf_domain *pd, int cpu,
 #else
 	int i;
 	struct em_perf_state *ps;
-	/*
-	 * Find the lowest performance state of the Energy Model above the
-	 * requested frequency.
-	 */
+	rcu_read_lock();
+	ps = em_perf_state_from_pd(pd);
 	for (i = 0; i < pd->nr_perf_states; i++) {
-		ps = &pd->table[i];
-		if (ps->frequency >= freq)
+		if (ps[i].frequency >= freq)
 			break;
 	}
+	rcu_read_unlock();
 
 	i = min(i, pd->nr_perf_states - 1);
 	opp = pd->nr_perf_states - i - 1;
@@ -331,16 +329,20 @@ unsigned long estimate_energy(struct em_perf_domain *pd,
 	cap = pd_opp2cap(cpu, opp, false, eenv->wl_cpu, eenv->val_s,
 			false, DPT_CALL_MTK_EM_CPU_ENERGY);
 #else
-	ps = &pd->table[pd->nr_perf_states - 1];
+	rcu_read_lock();
+	ps = &em_perf_state_from_pd(pd)[pd->nr_perf_states - 1];
 	cap = freq * scale_cpu / ps->frequency;
+	rcu_read_unlock();
 #endif
 
 #if IS_ENABLED(CONFIG_MTK_OPP_CAP_INFO)
 	mtk_em = 1;
 #else
 	mtk_em = 0;
-	ps = &pd->table[pd->nr_perf_states - opp - 1];
+	rcu_read_lock();
+	ps = &em_perf_state_from_pd(pd)[pd->nr_perf_states - opp - 1];
 	output[2] = ps->cost;
+	rcu_read_unlock();
 #endif
 
 #if IS_ENABLED(CONFIG_MTK_LEAKAGE_AWARE_TEMP)
@@ -863,7 +865,7 @@ void hook_scheduler_tick(void *data, struct rq *rq)
 	struct root_domain *rd = rq->rd;
 
 	rcu_read_lock();
-	rd->android_vendor_data1 = system_has_many_heavy_task();
+	WRITE_ONCE(rd->android_vendor_data1, system_has_many_heavy_task());
 	rcu_read_unlock();
 
 	if (rq->curr->policy == SCHED_NORMAL)
@@ -1128,7 +1130,8 @@ void mtk_update_misfit_status(void *data, struct task_struct *p, struct rq *rq, 
 
 	*need_update = false;
 
-	if (!p || p->nr_cpus_allowed == 1) {
+	if (!p || p->nr_cpus_allowed == 1 ||
+	    arch_scale_cpu_capacity(cpu_of(rq)) == p->max_allowed_capacity) {
 		rq->misfit_task_load = 0;
 		return;
 	}

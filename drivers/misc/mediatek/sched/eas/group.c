@@ -26,6 +26,13 @@
 #include "flt_cal.h"
 #include "eas_trace.h"
 #include <sugov/cpufreq.h>
+
+#if !IS_ENABLED(CONFIG_UCLAMP_TASK_GROUP)
+#error "mtk_tg requires task_group::android_vendor_data1 (CONFIG_UCLAMP_TASK_GROUP=y)"
+#endif
+static_assert(sizeof(struct mtk_tg) <=
+	      sizeof_field(struct task_group, android_vendor_data1),
+	      "struct mtk_tg exceeds task_group::android_vendor_data1");
 #if IS_ENABLED(CONFIG_MTK_GEARLESS_SUPPORT)
 #include "mtk_energy_model/v3/energy_model.h"
 #else
@@ -82,6 +89,9 @@ EXPORT_SYMBOL(lookup_grp);
 inline struct grp *task_grp(struct task_struct *p)
 {
 	struct gp_task_struct *gts = &(mtk_task_of(p))->gp_task;
+
+	RCU_LOCKDEP_WARN(!rcu_read_lock_any_held(),
+			 "task_grp() called outside rcu_read_lock()");
 
 	return rcu_dereference(gts->grp);
 }

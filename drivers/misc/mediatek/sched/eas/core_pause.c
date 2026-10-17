@@ -257,8 +257,13 @@ int __ref try_drain_rqs(void *data)
 	unsigned long flags;
 
 	while (!kthread_should_stop()) {
+		bool pending;
+
+		set_current_state(TASK_INTERRUPTIBLE);
+
 		raw_spin_lock_irqsave(&drain_pending_lock, flags);
-		if (cpumask_weight(cpus_ptr)) {
+		pending = cpumask_weight(cpus_ptr) != 0;
+		if (pending) {
 			cpumask_t local_cpus;
 
 			cpumask_copy(&local_cpus, cpus_ptr);
@@ -271,8 +276,9 @@ int __ref try_drain_rqs(void *data)
 			cpumask_andnot(cpus_ptr, cpus_ptr, &local_cpus);
 		}
 		raw_spin_unlock_irqrestore(&drain_pending_lock, flags);
-		set_current_state(TASK_INTERRUPTIBLE);
-		schedule();
+
+		if (!pending)
+			schedule();
 		set_current_state(TASK_RUNNING);
 	}
 

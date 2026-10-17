@@ -192,7 +192,7 @@ static inline void eenv_pd_busy_time(struct energy_env *eenv,
 		busy_time += mtk_cpu_util(cpu, util, ENERGY_UTIL,
 					NULL, 0, 1024, NULL, NULL);
 #else
-		busy_time += effective_cpu_util(cpu, util, ENERGY_UTIL, NULL);
+		busy_time += effective_cpu_util(cpu, util, NULL, NULL);
 #endif
 	}
 
@@ -233,7 +233,15 @@ eenv_pd_max_util(struct energy_env *eenv, struct cpumask *pd_cpus,
 						0, 1024, &util_min, &util_max);
 			cpu_util = max(util_min, min(cpu_util, util_max));
 #else
-			cpu_util = effective_cpu_util(cpu, util, FREQUENCY_UTIL, tsk);
+			cpu_util = effective_cpu_util(cpu, util,
+						      &util_min, &util_max);
+			if (tsk && uclamp_is_used()) {
+				util_min = max(util_min,
+					uclamp_eff_value(p, UCLAMP_MIN));
+				util_max = max(util_max,
+					uclamp_eff_value(p, UCLAMP_MAX));
+			}
+			cpu_util = max(util_min, min(cpu_util, util_max));
 #endif
 			eenv->cpu_max_util[cpu][dst_idx] = cpu_util;
 		} else
@@ -256,7 +264,14 @@ eenv_pd_max_util(struct energy_env *eenv, struct cpumask *pd_cpus,
 			cpu_util_base = mtk_cpu_util(cpu, util_base, FREQUENCY_UTIL, NULL,
 					0, 1024, NULL, NULL);
 #else
-			cpu_util_base = effective_cpu_util(cpu, util, FREQUENCY_UTIL, tsk);
+			{
+				unsigned long base_min, base_max;
+
+				cpu_util_base = effective_cpu_util(cpu, util_base,
+								   &base_min, &base_max);
+				cpu_util_base = max(base_min,
+						    min(cpu_util_base, base_max));
+			}
 #endif
 			eenv->cpu_max_util[cpu][0] = cpu_util_base;
 			if (trace_sched_max_util_enabled())
@@ -2480,7 +2495,7 @@ static struct task_struct *detach_a_hint_task(struct rq *src_rq, int dst_cpu)
 	lockdep_assert_rq_held(src_rq);
 
 	rcu_read_lock();
-	in_many_heavy_tasks = rd->android_vendor_data1;
+	in_many_heavy_tasks = READ_ONCE(rd->android_vendor_data1);
 	src_capacity = arch_scale_cpu_capacity(src_rq->cpu);
 	dst_capacity = cpu_cap_ceiling(dst_cpu);
 	list_for_each_entry_reverse(p,
