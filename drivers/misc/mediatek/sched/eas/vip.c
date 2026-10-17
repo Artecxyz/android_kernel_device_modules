@@ -1093,12 +1093,12 @@ void vip_check_preempt_wakeup(void *unused, struct rq *rq, struct task_struct *p
 {
 	struct vip_rq *vrq = &per_cpu(vip_rq, cpu_of(rq));
 	struct vip_task_struct *vts_p = &(mtk_task_of(p))->vip_task;
-	struct task_struct *c = rq->curr;
+	struct task_struct *c = rq->donor;
 	struct vip_task_struct *vts_c;
 	bool resched = false;
 	bool p_is_vip, curr_is_vip;
 
-	vts_c = &(mtk_task_of(rq->curr))->vip_task;
+	vts_c = &(mtk_task_of(rq->donor))->vip_task;
 
 	if (unlikely(!vip_enable))
 		return;
