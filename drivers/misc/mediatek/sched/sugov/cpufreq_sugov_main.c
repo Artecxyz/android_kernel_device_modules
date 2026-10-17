@@ -523,7 +523,7 @@ static void sugov_get_util(struct sugov_cpu *sg_cpu, unsigned long boost)
 							&min, &max);
 	util = max(util, boost);
 	sg_cpu->bw_min = min;
-	sg_cpu->util = max(min, min(util, max));
+	sg_cpu->util = mtk_eff_perf(util, min, max);
 #if IS_ENABLED(CONFIG_MTK_SCHED_GROUP_AWARE)
 	if (sugov_grp_awr_update_cpu_tar_util_hook && grp_dvfs_ctrl_mode)
 		sugov_grp_awr_update_cpu_tar_util_hook(sg_cpu->cpu);

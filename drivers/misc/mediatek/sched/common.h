@@ -8,6 +8,7 @@
 #include <linux/topology.h>
 #include <linux/sched/topology.h>
 #include <linux/sched/task.h>
+#include <linux/minmax.h>
 
 #define MTK_VENDOR_DATA_SIZE_TEST(mstruct, kstruct)		\
 	BUILD_BUG_ON(sizeof(mstruct) > (sizeof(u64) *		\
@@ -238,6 +239,12 @@ unsigned long mtk_cpu_util(unsigned int cpu, unsigned long util_rq,
 				unsigned long min_cap, unsigned long max_cap,
 				unsigned long *min_out, unsigned long *max_out);
 #endif
+
+static inline unsigned long mtk_eff_perf(unsigned long util,
+					 unsigned long min, unsigned long max)
+{
+	return max(min, min(util, max));
+}
 __always_inline
 unsigned long mtk_uclamp_rq_util_with(struct rq *rq, unsigned long util,
 				  struct task_struct *p,
