@@ -389,7 +389,8 @@ void grp_awr_update_cpu_tar_util(int cpu)
 {
 	struct flt_rq *fsrq;
 
-	if (grp_awr_init_finished == false)
+	if (grp_awr_init_finished == false ||
+		cpu < 0 || cpu >= nr_cpu_ids)
 		return;
 	fsrq = &per_cpu(flt_rq, cpu);
 
@@ -487,6 +488,13 @@ int grp_awr_init(void)
 	unsigned int cpu_idx, grp_idx;
 
 	pr_info("group aware init\n");
+
+	if (nr_cpu_ids > FLT_NR_CPUS) {
+		pr_err("grp_awr: nr_cpu_ids %d > FLT_NR_CPUS %d, refuse to init\n",
+		       nr_cpu_ids, FLT_NR_CPUS);
+		return -ERANGE;
+	}
+
 	/* per cpu per group data*/
 	pcpu_pgrp_u = kcalloc(FLT_NR_CPUS, sizeof(int *), GFP_KERNEL);
 	pger_pgrp_u = kcalloc(FLT_NR_CPUS, sizeof(int *), GFP_KERNEL);
