@@ -11,6 +11,7 @@
 #include <linux/mm.h>
 #include <linux/slab.h>
 #include <linux/cpumask.h>
+#include <linux/cpu.h>
 #include <linux/seq_file.h>
 #include <linux/energy_model.h>
 #include <linux/jump_label.h>
@@ -126,8 +127,36 @@ static void sched_select_task_rq_fair_hook(void *ignore, struct task_struct *p,
 							int prev_cpu, int sd_flag,
 							int wake_flags, int *target_cpu)
 {
+	struct root_domain *rd;
+	int sync, new_cpu;
+
 	if (trace_sched_domain_flags_enabled())
 		trace_sched_domain_flags(p, prev_cpu, sd_flag, wake_flags, *target_cpu);
+
+	if (!(wake_flags & WF_TTWU) || (wake_flags & WF_CURRENT_CPU) ||
+	    (sd_flag & (SD_BALANCE_FORK | SD_BALANCE_EXEC)))
+		return;
+
+	if (!get_eas_hook())
+		return;
+
+	rd = cpu_rq(smp_processor_id())->rd;
+
+	if (READ_ONCE(rd->overutilized))
+		return;
+
+	if (!rcu_access_pointer(rd->pd))
+		return;
+
+	sync = (wake_flags & WF_SYNC) && !(current->flags & PF_EXITING);
+	new_cpu = -1;
+	mtk_find_energy_efficient_cpu(NULL, p, prev_cpu, sync, &new_cpu);
+
+	if (new_cpu < 0 || new_cpu >= nr_cpu_ids || !cpu_active(new_cpu) ||
+	    !cpumask_test_cpu(new_cpu, p->cpus_ptr))
+		return;
+
+	*target_cpu = new_cpu;
 }
 
 static void sched_rq_load_hook(void *data, struct cfs_rq *rq)
