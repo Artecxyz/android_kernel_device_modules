@@ -759,10 +759,15 @@ void check_for_migration(struct task_struct *p)
 	int new_cpu = -1, better_idle_cpu = -1;
 	int cpu = task_cpu(p);
 	struct rq *rq = cpu_rq(cpu);
+	struct task_struct *curr;
+	unsigned long misfit_load;
 
 	irq_log_store();
 
-	if (rq->misfit_task_load) {
+	curr = READ_ONCE(rq->curr);
+	misfit_load = READ_ONCE(rq->misfit_task_load);
+
+	if (misfit_load) {
 		struct em_perf_domain *pd;
 		struct em_perf_state *em_states;
 		struct cpufreq_policy *policy;
@@ -771,8 +776,8 @@ void check_for_migration(struct task_struct *p)
 		int thre_rot = 0, thre_rot_idx = 0;
 #endif
 
-		if (rq->curr->__state != TASK_RUNNING ||
-			rq->curr->nr_cpus_allowed == 1)
+		if (READ_ONCE(curr->__state) != TASK_RUNNING ||
+			READ_ONCE(curr->nr_cpus_allowed) == 1)
 			return;
 
 		pd = em_cpu_get(cpu);
