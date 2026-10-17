@@ -46,6 +46,8 @@ EXPORT_SYMBOL(grp_awr_update_cpu_tar_util_hook);
 
 void set_grp_awr_marg_ctrl(int val)
 {
+	if (val < 0 || val >= 100)
+		return;
 	grp_awr_marg_ctrl = val; /* 20 for 20% margin */
 	grp_awr_marg = ((SCHED_CAPACITY_SCALE * 100) / (100 - val));
 }
@@ -171,7 +173,7 @@ void set_grp_awr_thr(int gear_id, int group_id, int freq)
 	if (grp_awr_init_finished == false ||
 		gear_id == -1 ||
 		gas_force_ctrl == 1 ||
-		group_id >= GROUP_ID_RECORD_MAX)
+		group_id < 0 || group_id >= GROUP_ID_RECORD_MAX)
 		return;
 	for (cpu_idx = 0; cpu_idx < FLT_NR_CPUS; cpu_idx++)
 		if (map_cpu_ger[cpu_idx] == gear_id) {
@@ -191,7 +193,8 @@ int get_grp_awr_thr(int gear_id, int group_id)
 {
 	int cpu_idx;
 
-	if (grp_awr_init_finished == false)
+	if (grp_awr_init_finished == false ||
+		group_id < 0 || group_id >= GROUP_ID_RECORD_MAX)
 		return -1;
 	for (cpu_idx = 0; cpu_idx < FLT_NR_CPUS; cpu_idx++)
 		if (map_cpu_ger[cpu_idx] == gear_id)
@@ -203,7 +206,8 @@ int get_grp_awr_thr_freq(int gear_id, int group_id)
 {
 	int cpu_idx;
 
-	if (grp_awr_init_finished == false)
+	if (grp_awr_init_finished == false ||
+		group_id < 0 || group_id >= GROUP_ID_RECORD_MAX)
 		return -1;
 	for (cpu_idx = 0; cpu_idx < FLT_NR_CPUS; cpu_idx++)
 		if (map_cpu_ger[cpu_idx] == gear_id)
@@ -219,7 +223,7 @@ void set_grp_awr_min_opp_margin(int gear_id, int group_id, int val)
 	if (grp_awr_init_finished == false ||
 		gear_id == -1 ||
 		gas_force_ctrl == 1 ||
-		group_id >= GROUP_ID_RECORD_MAX)
+		group_id < 0 || group_id >= GROUP_ID_RECORD_MAX)
 		return;
 	for (cpu_idx = 0; cpu_idx < FLT_NR_CPUS; cpu_idx++)
 		if (map_cpu_ger[cpu_idx] == gear_id) {
@@ -240,7 +244,8 @@ int get_grp_awr_min_opp_margin(int gear_id, int group_id)
 {
 	int cpu_idx;
 
-	if (grp_awr_init_finished == false)
+	if (grp_awr_init_finished == false ||
+		group_id < 0 || group_id >= GROUP_ID_RECORD_MAX)
 		return -1;
 	for (cpu_idx = 0; cpu_idx < FLT_NR_CPUS; cpu_idx++)
 		if (map_cpu_ger[cpu_idx] == gear_id)
@@ -373,7 +378,8 @@ void grp_awr_update_grp_awr_util(void)
 int grp_awr_get_grp_tar_util(int grp_idx)
 {
 
-	if (grp_awr_init_finished == false)
+	if (grp_awr_init_finished == false ||
+		grp_idx < 0 || grp_idx >= GROUP_ID_RECORD_MAX)
 		return 0;
 
 	return pgrp_tar_u_m[grp_idx];
@@ -398,7 +404,8 @@ void grp_awr_update_cpu_tar_util(int cpu)
 
 void set_group_target_active_ratio_pct(int grp_idx, int val)
 {
-	if (grp_awr_init_finished == false)
+	if (grp_awr_init_finished == false ||
+		grp_idx < 0 || grp_idx >= GROUP_ID_RECORD_MAX)
 		return;
 	pgrp_tar_act_rto_cap[grp_idx] = ((clamp_val(val, 1, 100) << SCHED_CAPACITY_SHIFT) / 100);
 }
@@ -406,7 +413,8 @@ EXPORT_SYMBOL(set_group_target_active_ratio_pct);
 
 void set_group_target_active_ratio_cap(int grp_idx, int val)
 {
-	if (grp_awr_init_finished == false)
+	if (grp_awr_init_finished == false ||
+		grp_idx < 0 || grp_idx >= GROUP_ID_RECORD_MAX)
 		return;
 	pgrp_tar_act_rto_cap[grp_idx] = clamp_val(val, 1, SCHED_CAPACITY_SCALE);
 }
@@ -414,7 +422,9 @@ EXPORT_SYMBOL(set_group_target_active_ratio_cap);
 
 void set_cpu_group_active_ratio_pct(int cpu, int grp_idx, int val)
 {
-	if (grp_awr_init_finished == false)
+	if (grp_awr_init_finished == false ||
+		cpu < 0 || cpu >= FLT_NR_CPUS ||
+		grp_idx < 0 || grp_idx >= GROUP_ID_RECORD_MAX)
 		return;
 	if (val < 0)
 		userdefined_pcpu_pgrp_act_rto_cap[cpu][grp_idx] = -1;
@@ -426,7 +436,9 @@ EXPORT_SYMBOL(set_cpu_group_active_ratio_pct);
 
 void set_cpu_group_active_ratio_cap(int cpu, int grp_idx, int val)
 {
-	if (grp_awr_init_finished == false)
+	if (grp_awr_init_finished == false ||
+		cpu < 0 || cpu >= FLT_NR_CPUS ||
+		grp_idx < 0 || grp_idx >= GROUP_ID_RECORD_MAX)
 		return;
 	if (val < 0)
 		userdefined_pcpu_pgrp_act_rto_cap[cpu][grp_idx] = -1;
@@ -440,7 +452,8 @@ void set_group_active_ratio_pct(int grp_idx, int val)
 {
 	int cpu_idx;
 
-	if (grp_awr_init_finished == false)
+	if (grp_awr_init_finished == false ||
+		grp_idx < 0 || grp_idx >= GROUP_ID_RECORD_MAX)
 		return;
 	for_each_possible_cpu(cpu_idx) {
 		if (val < 0)
@@ -456,7 +469,8 @@ void set_group_active_ratio_cap(int grp_idx, int val)
 {
 	int cpu_idx;
 
-	if (grp_awr_init_finished == false)
+	if (grp_awr_init_finished == false ||
+		grp_idx < 0 || grp_idx >= GROUP_ID_RECORD_MAX)
 		return;
 	for_each_possible_cpu(cpu_idx) {
 		if (val < 0)
