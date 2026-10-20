@@ -1374,22 +1374,22 @@ static struct i2c_driver awinic_i2c_driver = {
 	.id_table = awinic_i2c_id,
 };
 
-static int __init awinic_i2c_init(void)
+static void awinic_async_register_workfn(struct work_struct *work)
 {
-	int ret = 0;
+	int ret = i2c_add_driver(&awinic_i2c_driver);
 
-	aw_info("%s awinic driver version %s\n", __func__, AW_DRIVER_VERSION);
+	if (ret)
+		aw_err("%s: async i2c_add_driver failed, ret=%d\n", __func__, ret);
+}
+static DECLARE_WORK(awinic_async_register_work, awinic_async_register_workfn);
 
-	ret = i2c_add_driver(&awinic_i2c_driver);
-	if (ret) {
-		aw_err("%s fail to add awinic device into i2c\n", __func__);
-		return ret;
-	}
-	aw_info("%s aw_i2c_init success", __func__);
+static int __init awinic_async_init(void)
+{
+	schedule_work(&awinic_async_register_work);
 	return 0;
 }
 
-vseq_module_init(awinic_i2c_init);
+vseq_module_init(awinic_async_init);
 
 static void __exit awinic_i2c_exit(void)
 {

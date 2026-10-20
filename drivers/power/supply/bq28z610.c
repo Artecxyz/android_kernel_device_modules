@@ -3714,7 +3714,22 @@ static struct i2c_driver fg_driver = {
 	.shutdown	= fg_shutdown,
 };
 
-vseq_module_i2c_driver(fg_driver);
+static void fg_async_register_workfn(struct work_struct *work)
+{
+	int ret = i2c_add_driver(&fg_driver);
+
+	if (ret)
+		fg_err("%s: async i2c_add_driver failed, ret=%d\n", __func__, ret);
+}
+static DECLARE_WORK(fg_async_register_work, fg_async_register_workfn);
+
+static int __init fg_async_init(void)
+{
+	schedule_work(&fg_async_register_work);
+	return 0;
+}
+
+vseq_module_init(fg_async_init);
 
 MODULE_DESCRIPTION("TI GAUGE Driver");
 MODULE_LICENSE("GPL v2");

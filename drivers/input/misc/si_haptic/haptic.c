@@ -3588,32 +3588,32 @@ static struct i2c_driver sih_i2c_driver = {
 	.id_table = sih_i2c_id,
 };
 
-static int __init sih_i2c_init(void)
-{
-	int ret = -1;
-
-	ret = i2c_add_driver(&sih_i2c_driver);
-
-	hp_info("%s:i2c_add_driver,ret = %d\n", __func__, ret);
-
-	if (ret) {
-		hp_err("%s:fail to add haptic device,ret = %d\n", __func__, ret);
-		return ret;
-	}
-	ret = sih_add_misc_dev();
-	if (ret) {
-		hp_err("%s:misc fail:%d\n", __func__, ret);
-		return ret;
-	}
-	return 0;
-}
-
 static void __exit sih_i2c_exit(void)
 {
 	i2c_del_driver(&sih_i2c_driver);
 }
 
-vseq_module_init(sih_i2c_init);
+static void sih_async_register_workfn(struct work_struct *work)
+{
+	int ret = i2c_add_driver(&sih_i2c_driver);
+
+	if (ret) {
+		hp_err("%s:i2c_add_driver fail,ret = %d\n", __func__, ret);
+		return;
+	}
+	ret = sih_add_misc_dev();
+	if (ret)
+		hp_err("%s:misc fail:%d\n", __func__, ret);
+}
+static DECLARE_WORK(sih_async_register_work, sih_async_register_workfn);
+
+static int __init sih_async_init(void)
+{
+	schedule_work(&sih_async_register_work);
+	return 0;
+}
+
+vseq_module_init(sih_async_init);
 module_exit(sih_i2c_exit);
 
 MODULE_AUTHOR("tianchi zheng <tianchi.zheng@si-in.com>");
