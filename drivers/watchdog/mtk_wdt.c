@@ -622,11 +622,14 @@ MODULE_PARM_DESC(bark_gate_disable, "skip WDT_STATUS gate in bark ISR (escape ha
 
 #define BARK_PEND_WORDS		24	/* GICD_ISPENDR word0..23 = SPI 0..767 */
 #define BARK_PROBE_SECS		6
-#define BARK_PROBE_CAP_MS	25000
-#define BARK_PROBE_ROUNDS	3
+#define BARK_PROBE_CAP_MS	7500
+#define BARK_PROBE_ISPENDR_WAIT_MS 5000
+#define BARK_PROBE_MAX_ATTEMPTS	6
+#define BARK_PROBE_HIT_ROUNDS	3
 
 static u32 bark_pend_and[BARK_PEND_WORDS];
 static int bark_runs;
+static int bark_tout_rounds;
 static atomic_t bark_probe_busy = ATOMIC_INIT(0);
 static void __iomem *bark_gicd;
 
@@ -660,7 +663,7 @@ static int bark_probe_run(void)
 	void __iomem *base;
 	u32 before[BARK_PEND_WORDS], after[BARK_PEND_WORDS];
 	u32 diff[BARK_PEND_WORDS] = { 0 }, mode, length;
-	int round, i, hits, armed_ok = 0;
+	int round, i, hits, armed_ok = 0, any_fired = 0;
 
 	if (!mtk_wdt)
 		return -ENODEV;
@@ -680,9 +683,9 @@ static int bark_probe_run(void)
 	}
 
 	mode = ioread32(base + WDT_MODE);
-	for (round = 0; round < BARK_PROBE_ROUNDS && !armed_ok; round++) {
-		bool fired = false;
-		unsigned long deadline;
+	for (round = 0; round < BARK_PROBE_MAX_ATTEMPTS && !armed_ok; round++) {
+		bool fired = false, fired_tout = false;
+		unsigned long deadline, t0 = jiffies;
 
 		length = ioread32(base + WDT_LENGTH);
 		bark_ispendr_read(before);
@@ -695,15 +698,28 @@ static int bark_probe_run(void)
 
 		deadline = jiffies + msecs_to_jiffies(BARK_PROBE_CAP_MS);
 		while (time_before(jiffies, deadline)) {
-			usleep_range(500, 1500);
+			usleep_range(2000, 4000);
 			if (ioread32(base + WDT_STATUS_REG) &
 			    WDT_STATUS_TOUT_STA) {
 				fired = true;
+				fired_tout = true;
 				break;
+			}
+			if (time_after(jiffies, t0 +
+			    msecs_to_jiffies(BARK_PROBE_ISPENDR_WAIT_MS))) {
+				bark_ispendr_read(after);
+				for (i = 0; i < BARK_PEND_WORDS; i++)
+					if (after[i] & ~before[i]) {
+						fired = true;
+						break;
+					}
+				if (fired)
+					break;
 			}
 		}
 
 		if (fired) {
+			any_fired = 1;
 			msleep(10);
 			bark_ispendr_read(after);
 			for (i = 0; i < BARK_PEND_WORDS; i++)
@@ -714,9 +730,10 @@ static int bark_probe_run(void)
 		iowrite32(WDT_RST_RELOAD, base + WDT_RST);
 
 		if (!fired) {
-			pr_warn("mtk-wdt: bark probe: no TOUT_STA within %dms, discarding round for retry\n",
-				BARK_PROBE_CAP_MS);
-			break;
+			pr_warn("mtk-wdt: bark probe r%d: no trigger within 7.5s, falling back to retry\n",
+				round + 1);
+			msleep(2000);
+			continue;
 		}
 
 		hits = 0;
@@ -735,6 +752,8 @@ static int bark_probe_run(void)
 			break;
 		}
 		bark_runs++;
+		if (fired_tout)
+			bark_tout_rounds++;
 		if (bark_runs == 1)
 			memcpy(bark_pend_and, diff, sizeof(diff));
 		else
@@ -745,7 +764,8 @@ static int bark_probe_run(void)
 			hits += hweight32(bark_pend_and[i]);
 		pr_info("mtk-wdt: bark probe: %d rounds intersected, %d candidates remaining\n",
 			bark_runs, hits);
-		if (hits == 1 && bark_runs >= BARK_PROBE_ROUNDS) {
+		if (hits == 1 && bark_runs >= BARK_PROBE_HIT_ROUNDS &&
+		    bark_tout_rounds > 0) {
 			for (i = 0; i < BARK_PEND_WORDS; i++)
 				if (bark_pend_and[i])
 					break;
@@ -755,10 +775,13 @@ static int bark_probe_run(void)
 			armed_ok = mtk_wdt_bark_arm() == 0;
 		}
 	}
+	if (!any_fired)
+		pr_warn("mtk-wdt: bark probe: no trigger across %d windows (safe fallback) -- check TOUT_STA/LENGTH encoding\n",
+			BARK_PROBE_MAX_ATTEMPTS);
 	msleep(50);
-	pr_info("mtk-wdt: bark probe done: runs=%d armed=%d status=0x%08x mode=0x%08x\n",
-		bark_runs, bark_armed, ioread32(base + WDT_STATUS_REG),
-		ioread32(base + WDT_MODE));
+	pr_info("mtk-wdt: bark probe done: hits=%d(tout %d) armed=%d status=0x%08x mode=0x%08x\n",
+		bark_runs, bark_tout_rounds, bark_armed,
+		ioread32(base + WDT_STATUS_REG), ioread32(base + WDT_MODE));
 	atomic_set(&bark_probe_busy, 0);
 	return armed_ok ? 0 : (bark_runs ? -EAGAIN : 0);
 }
