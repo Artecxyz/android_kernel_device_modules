@@ -23,6 +23,9 @@
 #include <linux/moduleparam.h>
 #include <linux/of.h>
 #include <linux/of_irq.h>
+#include <linux/of_address.h>
+#include <linux/jiffies.h>
+#include <linux/atomic.h>
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
 #include <linux/reset-controller.h>
@@ -547,6 +550,7 @@ static int mtk_wdt_bark_arm(void)
 	struct device_node *gic_np;
 	struct irq_domain *dom;
 	int virq, ret;
+	u32 reg;
 
 	if (bark_armed)
 		return 0;
@@ -578,9 +582,13 @@ static int mtk_wdt_bark_arm(void)
 		return ret;
 	}
 	bark_armed = true;
-	pr_info("mtk-wdt: bark forensic hook armed: SPI %d virq %d %s gate=%d\n",
+	reg = ioread32(mtk_wdt->wdt_base + WDT_MODE);
+	reg |= WDT_MODE_IRQ_EN | WDT_MODE_DUAL_EN | WDT_MODE_KEY;
+	iowrite32(reg, mtk_wdt->wdt_base + WDT_MODE);
+	pr_info("mtk-wdt: bark forensic hook armed: SPI %d virq %d %s gate=%d mode=0x%08x\n",
 		bark_irq_spi, virq,
-		bark_level_low ? "level-low" : "level-high", !bark_gate_disable);
+		bark_level_low ? "level-low" : "level-high", !bark_gate_disable,
+		ioread32(mtk_wdt->wdt_base + WDT_MODE));
 	return 0;
 }
 
@@ -611,6 +619,174 @@ module_param(bark_level_low, bool, 0644);
 MODULE_PARM_DESC(bark_level_low, "bark IRQ polarity (default level-low)");
 module_param(bark_gate_disable, bool, 0644);
 MODULE_PARM_DESC(bark_gate_disable, "skip WDT_STATUS gate in bark ISR (escape hatch)");
+
+#define BARK_PEND_WORDS		24	/* GICD_ISPENDR word0..23 = SPI 0..767 */
+#define BARK_PROBE_SECS		6
+#define BARK_PROBE_CAP_MS	25000
+#define BARK_PROBE_ROUNDS	3
+
+static u32 bark_pend_and[BARK_PEND_WORDS];
+static int bark_runs;
+static atomic_t bark_probe_busy = ATOMIC_INIT(0);
+static void __iomem *bark_gicd;
+
+static void bark_gicd_map(void)
+{
+	struct device_node *gic_np;
+	struct resource res;
+
+	if (bark_gicd || !bark_wdt || !bark_wdt->wdt_dev.parent ||
+	    !bark_wdt->wdt_dev.parent->of_node)
+		return;
+	gic_np = of_irq_find_parent(bark_wdt->wdt_dev.parent->of_node);
+	if (!gic_np)
+		return;
+	if (!of_address_to_resource(gic_np, 0, &res))
+		bark_gicd = ioremap(res.start, resource_size(&res));
+	of_node_put(gic_np);
+}
+
+static void bark_ispendr_read(u32 *words)
+{
+	int i;
+
+	for (i = 0; i < BARK_PEND_WORDS; i++)
+		words[i] = readl(bark_gicd + 0x200 + 4 * i);
+}
+
+static int bark_probe_run(void)
+{
+	struct mtk_wdt_dev *mtk_wdt = bark_wdt;
+	void __iomem *base;
+	u32 before[BARK_PEND_WORDS], after[BARK_PEND_WORDS];
+	u32 diff[BARK_PEND_WORDS] = { 0 }, mode, length;
+	int round, i, hits, armed_ok = 0;
+
+	if (!mtk_wdt)
+		return -ENODEV;
+	if (bark_armed) {
+		pr_info("mtk-wdt: bark probe: already armed SPI %d\n",
+			bark_irq_spi);
+		return 0;
+	}
+	if (atomic_cmpxchg(&bark_probe_busy, 0, 1))
+		return -EBUSY;
+
+	bark_gicd_map();
+	base = mtk_wdt->wdt_base;
+	if (!bark_gicd) {
+		atomic_set(&bark_probe_busy, 0);
+		return -ENXIO;
+	}
+
+	mode = ioread32(base + WDT_MODE);
+	for (round = 0; round < BARK_PROBE_ROUNDS && !armed_ok; round++) {
+		bool fired = false;
+		unsigned long deadline;
+
+		length = ioread32(base + WDT_LENGTH);
+		bark_ispendr_read(before);
+
+		iowrite32(WDT_LENGTH_TIMEOUT(BARK_PROBE_SECS << 6) |
+			  WDT_LENGTH_KEY, base + WDT_LENGTH);
+		iowrite32((mode | WDT_MODE_IRQ_EN | WDT_MODE_DUAL_EN |
+			   WDT_MODE_EXRST_EN) | WDT_MODE_KEY, base + WDT_MODE);
+		iowrite32(WDT_RST_RELOAD, base + WDT_RST);
+
+		deadline = jiffies + msecs_to_jiffies(BARK_PROBE_CAP_MS);
+		while (time_before(jiffies, deadline)) {
+			usleep_range(500, 1500);
+			if (ioread32(base + WDT_STATUS_REG) &
+			    WDT_STATUS_TOUT_STA) {
+				fired = true;
+				break;
+			}
+		}
+
+		if (fired) {
+			msleep(10);
+			bark_ispendr_read(after);
+			for (i = 0; i < BARK_PEND_WORDS; i++)
+				diff[i] = after[i] & ~before[i];
+		}
+
+		iowrite32(length | WDT_LENGTH_KEY, base + WDT_LENGTH);
+		iowrite32(WDT_RST_RELOAD, base + WDT_RST);
+
+		if (!fired) {
+			pr_warn("mtk-wdt: bark probe: no TOUT_STA within %dms, discarding round for retry\n",
+				BARK_PROBE_CAP_MS);
+			break;
+		}
+
+		hits = 0;
+		for (i = 0; i < BARK_PEND_WORDS; i++) {
+			u32 m = diff[i];
+
+			while (m) {
+				pr_info("mtk-wdt: bark probe r%d: new pending SPI %d\n",
+					round + 1, i * 32 + ffs(m) - 1);
+				m &= m - 1;
+				hits++;
+			}
+		}
+		if (!hits) {
+			pr_warn("mtk-wdt: bark probe: bark fired with zero new GICD pending -- bark does not reach GIC\n");
+			break;
+		}
+		bark_runs++;
+		if (bark_runs == 1)
+			memcpy(bark_pend_and, diff, sizeof(diff));
+		else
+			for (i = 0; i < BARK_PEND_WORDS; i++)
+				bark_pend_and[i] &= diff[i];
+		hits = 0;
+		for (i = 0; i < BARK_PEND_WORDS; i++)
+			hits += hweight32(bark_pend_and[i]);
+		pr_info("mtk-wdt: bark probe: %d rounds intersected, %d candidates remaining\n",
+			bark_runs, hits);
+		if (hits == 1 && bark_runs >= BARK_PROBE_ROUNDS) {
+			for (i = 0; i < BARK_PEND_WORDS; i++)
+				if (bark_pend_and[i])
+					break;
+			bark_irq_spi = i * 32 + ffs(bark_pend_and[i]) - 1;
+			pr_info("mtk-wdt: bark probe: unique SPI %d found, arming automatically\n",
+				bark_irq_spi);
+			armed_ok = mtk_wdt_bark_arm() == 0;
+		}
+	}
+	msleep(50);
+	pr_info("mtk-wdt: bark probe done: runs=%d armed=%d status=0x%08x mode=0x%08x\n",
+		bark_runs, bark_armed, ioread32(base + WDT_STATUS_REG),
+		ioread32(base + WDT_MODE));
+	atomic_set(&bark_probe_busy, 0);
+	return armed_ok ? 0 : (bark_runs ? -EAGAIN : 0);
+}
+
+static int bark_probe_set(const char *val, const struct kernel_param *kp)
+{
+	int v, ret;
+
+	ret = kstrtoint(val, 0, &v);
+	if (ret)
+		return ret;
+	if (v != 1)
+		return -EINVAL;
+	return bark_probe_run();
+}
+
+static int bark_probe_get(char *buf, const struct kernel_param *kp)
+{
+	return scnprintf(buf, PAGE_SIZE, "%d\n", bark_runs);
+}
+
+static const struct kernel_param_ops bark_probe_ops = {
+	.set = bark_probe_set,
+	.get = bark_probe_get,
+};
+module_param_cb(bark_probe, &bark_probe_ops, NULL, 0644);
+MODULE_PARM_DESC(bark_probe,
+		 "write 1: active bark SPI probe (3 rounds, auto-arm on unique intersection); read: completed runs");
 
 module_param(timeout, uint, 0);
 MODULE_PARM_DESC(timeout, "Watchdog heartbeat in seconds");
