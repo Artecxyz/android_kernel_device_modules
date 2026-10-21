@@ -51,3 +51,5 @@ obj-$(CONFIG_MTK_PERFORMANCE_MODULE) += touch_boost/
 
 obj-$(CONFIG_MTK_LOAD_TRACKER) += load_track/
 obj-$(CONFIG_MTK_LOAD_TRACKER) += uload_ind/
+
+obj-y += rodin_boot_boost.o
