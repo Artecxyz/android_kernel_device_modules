@@ -3341,6 +3341,8 @@ static int vcp_device_probe(struct platform_device *pdev)
 						, &vcpreg.secure_dump);
 	of_property_read_u32(pdev->dev.of_node, "vcp-excep-mode"
 						, &vcp_excep_mode);
+	if (vcp_excep_mode == VCP_KE_ENABLE)
+		vcp_excep_mode = VCP_EE_ENABLE;
 
 	pr_notice("[VCP] vcpreg.secure_dump = %d, vcp_excep_mode = %d\n",
 			vcpreg.secure_dump, vcp_excep_mode);
