@@ -2099,11 +2099,6 @@ static void fts_fwupg_work(struct work_struct *work)
         return;
     }
 
-    ret = fts_get_lockdown_information(upg->ts_data);
-    if (ret) {
-        FTS_ERROR("get lockdown information fails");
-    }
-
     upg->ts_data->fw_loading = 1;
     fts_irq_disable();
     fts_esdcheck_switch(upg->ts_data, DISABLE);
@@ -2153,6 +2148,7 @@ int fts_fwupg_init(struct fts_ts_data *ts_data)
 {
     int i = 0;
     int j = 0;
+    int ret;
     u16 ic_stype = 0;
     struct upgrade_func *func = upgrade_func_list[0];
     int func_count = sizeof(upgrade_func_list) / sizeof(upgrade_func_list[0]);
@@ -2201,6 +2197,10 @@ int fts_fwupg_init(struct fts_ts_data *ts_data)
     }
 
     fwupgrade->ts_data = ts_data;
+    ret = fts_get_lockdown_information(ts_data);
+    if (ret) {
+        FTS_ERROR("get lockdown information fails");
+    }
     INIT_WORK(&ts_data->fwupg_work, fts_fwupg_work);
     INIT_DELAYED_WORK(&fwupg_retry_work, fts_fwupg_retry_workfn);
     queue_work(ts_data->ts_workqueue, &ts_data->fwupg_work);
