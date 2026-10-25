@@ -830,6 +830,9 @@ static void ufs_mtk_mcq_disable_irq(struct ufs_hba *hba)
 	if (host->mcq_nr_intr == 0)
 		return;
 
+	if (host->is_mcq_intr_enabled == false)
+		return;
+
 	for (i = 0; i < host->mcq_nr_intr; i++) {
 		irq = host->mcq_intr_info[i].irq;
 		disable_irq(irq);
