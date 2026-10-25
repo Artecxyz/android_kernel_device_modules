@@ -2120,16 +2120,6 @@ int init_opp_cap_info(struct proc_dir_entry *dir)
 		set_turn_point_freq(i, 0);
 	}
 
-	if (is_wl_support()) {
-		ret = dsu_pwr_swpm_init();
-		if (ret) {
-			pr_info("dsu_pwr_swpm_init failed\n");
-			return ret;
-		}
-		l3ctl_sram_base_addr = get_l3ctl_sram_base_addr();
-
-		init_eas_dsu_ctrl();
-	}
 #endif
 
 	init_grp_dvfs();
