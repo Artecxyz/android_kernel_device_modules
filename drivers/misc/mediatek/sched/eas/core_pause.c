@@ -189,6 +189,8 @@ static enum drain_act drain_push(struct rq **rqp, struct rq_flags *rf,
 		goto out_unlock;
 	}
 
+	update_rq_clock(dead_rq);
+
 	next_rq = __migrate_task(dead_rq, rf, p, dest_cpu);
 	if (next_rq == dead_rq) {
 		act = DRAIN_BLOCKED;
