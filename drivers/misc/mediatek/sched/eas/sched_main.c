@@ -12,6 +12,7 @@
 #include <linux/slab.h>
 #include <linux/cpumask.h>
 #include <linux/cpu.h>
+#include <linux/topology.h>
 #include <linux/seq_file.h>
 #include <linux/energy_model.h>
 #include <linux/jump_label.h>
@@ -1019,6 +1020,117 @@ void exit_flt_platform(void)
 }
 #endif
 
+#if IS_BUILTIN(CONFIG_MTK_CPUFREQ_SUGOV_EXT)
+extern struct cpufreq_governor mtk_gov;	/* sugov/cpufreq_sugov_main.c */
+
+static void mtk_eas_bridge_build_perf_domains(void *unused, bool *eas_check)
+{
+	const char *drv;
+	struct cpufreq_policy *policy;
+	struct em_perf_domain *em;
+	struct em_perf_table *table;
+	unsigned long cap0 = 0;
+	static bool logged;
+	bool cap_asym = false, asym_ptr = false;
+	int cpu, i, nr;
+
+	if (!eas_check || *eas_check)
+		return;
+
+	for_each_online_cpu(cpu) {
+		unsigned long cap = topology_get_cpu_scale(cpu);
+
+		if (!cap0) {
+			cap0 = cap;
+			continue;
+		}
+		if (cap != cap0) {
+			cap_asym = true;
+			break;
+		}
+	}
+	if (!cap_asym)
+		return;
+
+	for_each_online_cpu(cpu) {
+		if (rcu_access_pointer(per_cpu(sd_asym_cpucapacity, cpu))) {
+			asym_ptr = true;
+			break;
+		}
+	}
+	if (!asym_ptr)
+		return;
+
+	if (sched_smt_active())
+		return;
+
+	if (!arch_scale_freq_invariant())
+		return;
+	for_each_online_cpu(cpu) {
+		unsigned long fs = topology_get_freq_scale(cpu);
+
+		if (!fs || fs > SCHED_CAPACITY_SCALE)
+			return;
+	}
+
+	rcu_read_lock();
+
+	drv = cpufreq_get_current_driver();
+	if (!drv || strcmp(drv, "mtk-cpufreq-hw")) {
+		rcu_read_unlock();
+		return;
+	}
+	for_each_online_cpu(cpu) {
+		policy = cpufreq_cpu_get_raw(cpu);
+
+		if (!policy || policy->governor != &mtk_gov) {
+			rcu_read_unlock();
+			return;
+		}
+	}
+
+	for_each_online_cpu(cpu) {
+		em = em_cpu_get(cpu);
+
+		if (!em ||
+		    (em->flags & EM_PERF_DOMAIN_ARTIFICIAL) ||
+		    !(em->flags & EM_PERF_DOMAIN_MICROWATTS)) {
+			rcu_read_unlock();
+			return;
+		}
+		nr = em_pd_nr_perf_states(em);
+		if (nr < 2) {
+			rcu_read_unlock();
+			return;
+		}
+		table = rcu_dereference(em->em_table);
+		if (!table) {
+			rcu_read_unlock();
+			return;
+		}
+		for (i = 0; i < nr; i++) {
+			if (i && table->state[i].frequency <=
+				 table->state[i - 1].frequency) {
+				rcu_read_unlock();
+				return;
+			}
+			if (!table->state[i].power ||
+			    table->state[i].power > EM_MAX_POWER) {
+				rcu_read_unlock();
+				return;
+			}
+		}
+	}
+
+	rcu_read_unlock();
+
+	*eas_check = true;
+	if (!logged) {
+		logged = true;
+		pr_info("rodin-sched: native EAS bridge pass: sugov_ext@all policy, mtk-cpufreq-hw, EM complete\n");
+	}
+}
+#endif
 
 static int __init mtk_scheduler_init(void)
 {
@@ -1206,6 +1318,13 @@ static int __init mtk_scheduler_init(void)
 	ret = register_trace_android_rvh_set_cpus_allowed_ptr(mtk_set_cpus_allowed_ptr, NULL);
 	if (ret)
 		pr_info("register mtk_set_cpus_allowed_ptr hooks failed, returned %d\n", ret);
+
+#if IS_BUILTIN(CONFIG_MTK_CPUFREQ_SUGOV_EXT)
+	ret = register_trace_android_rvh_build_perf_domains(
+			mtk_eas_bridge_build_perf_domains, NULL);
+	if (ret)
+		pr_info("register android_rvh_build_perf_domains failed, returned %d\n", ret);
+#endif
 
 out_wq:
 	return ret;
