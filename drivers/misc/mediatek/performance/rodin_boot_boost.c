@@ -17,7 +17,7 @@
 
 #define RBB_NR_CLUSTER	3
 #define RBB_TICK_MS	150
-#define RBB_WINDOW_MS	26000
+#define RBB_WINDOW_MS	30000
 #define RBB_TEMP_L1	78000
 #define RBB_TEMP_L2	82000
 #define RBB_TEMP_L3	85000
@@ -280,9 +280,12 @@ static void rbb_tick(struct work_struct *work)
 	/*
 	 * a real cap (thermal, or MIUI's own max clamp after boot
 	 * completes) lands on policy->max; cur lagging a freshly armed
-	 * floor is a ramp in progress, never a cap.  MIN structurally
-	 * loses to MAX, so when max drops below our floor we yield a step
-	 * on our own instead of leaning on the core's min>max clamp.
+	 * floor is a ramp in progress, never a cap.  A max sustained below
+	 * our floor means the userspace thermal manager has taken over
+	 * frequency management (mi_thermald clamps max within seconds of
+	 * boot): hand over outright instead of sawtoothing against its
+	 * clamps -- the window only backstops a boot where the handover
+	 * never arrives.
 	 */
 	if (rbb_level != RBB_RELEASED) {
 		for (i = 0; i < RBB_NR_CLUSTER; i++) {
@@ -299,10 +302,9 @@ static void rbb_tick(struct work_struct *work)
 
 		if (capped) {
 			if (++rbb_cap_cnt >= RBB_DOWN_TICKS) {
-				rbb_goto_level(rbb_level + 1, "capped");
-				rbb_heat_cnt = 0;
-				rbb_cool_cnt = 0;
-				rbb_cap_cnt = 0;
+				rbb_goto_level(RBB_RELEASED, "handover");
+				rbb_state = RBB_DONE;
+				goto out;
 			}
 		} else {
 			rbb_cap_cnt = 0;
