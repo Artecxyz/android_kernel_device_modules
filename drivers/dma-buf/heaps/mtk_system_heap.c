@@ -433,6 +433,9 @@ static int reserve_pool_refill_kthread(void *data)
 		struct mtk_dmabuf_page_pool *pool = pools[i];
 		int lowmark, total;
 
+		if (!pool)
+			goto next_pool;
+
 		lowmark = reserve_extend_info.lowmark[reserve_slot_of_order(pool->order)];
 		total = reserve_pool_total_chunks(pool);
 
@@ -480,6 +483,7 @@ static int reserve_pool_refill_kthread(void *data)
 			       "reserve_pool_lowmark", pool->order, lo, hi);
 		}
 
+next_pool:
 		i++;
 		if (i >= NUM_ORDERS) {
 			set_current_state(TASK_INTERRUPTIBLE);
@@ -1625,7 +1629,7 @@ static void system_heap_buf_free(struct mtk_deferred_freelist_item *item,
 					pool->count[POOL_HIGHPAGE];
 				spin_unlock(&pool->lock);
 
-				if (total < (RESERVE_POOL_CAP_CHUNKS >> orders[j]) &&
+				if (total >= (RESERVE_POOL_CAP_CHUNKS >> orders[j]) &&
 				    need_free_to_reserve_pool(j))
 					mtk_dmabuf_page_pool_free(system_reserve_pools[j],
 								  page);
