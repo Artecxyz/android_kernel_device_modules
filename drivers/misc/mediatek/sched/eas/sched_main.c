@@ -1207,7 +1207,7 @@ static int __init mtk_scheduler_init(void)
 
 	ret = init_sram_info();
 	if (ret)
-		return ret;
+		pr_info("init_sram_info failed, ret=%d (thermal-info SRAM unmapped, continue)\n", ret);
 
 	ret = register_trace_android_rvh_can_migrate_task(
 			mtk_can_migrate_task, NULL);
