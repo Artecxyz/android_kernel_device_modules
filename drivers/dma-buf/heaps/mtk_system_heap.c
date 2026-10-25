@@ -124,6 +124,7 @@ static int pool_pid_usable_index;
 static bool use_name_cmp;
 static struct mtk_dmabuf_page_pool **config_show_pools;
 static struct task_struct *reserve_refill_task;
+static bool reserve_init_failed;
 
 static int reserve_slot_of_order(unsigned int order)
 {
@@ -433,7 +434,7 @@ static int reserve_pool_refill_kthread(void *data)
 		struct mtk_dmabuf_page_pool *pool = pools[i];
 		int lowmark, total;
 
-		if (!pool)
+		if (WARN_ON_ONCE(!pool))
 			goto next_pool;
 
 		lowmark = reserve_extend_info.lowmark[reserve_slot_of_order(pool->order)];
@@ -531,6 +532,12 @@ static ssize_t enable_store(struct kobject *kobj, struct kobj_attribute *attr,
 	struct mtk_dmabuf_page_pool *pool;
 	struct page *page, *tmp;
 	int val, ret, i, n;
+
+	if (reserve_init_failed || !system_reserve_pools[0] ||
+	    !system_reserve_pools[1] || !system_reserve_pools[2]) {
+		printk(KERN_ERR "reserve_pool: enable rejected, init incomplete\n");
+		return -ENODEV;
+	}
 
 	ret = kstrtoint(buf, 0, &val);
 	if (ret)
@@ -823,11 +830,7 @@ static void mtk_sys_heap_reserve_pool_init(struct mtk_dmabuf_page_pool **page_po
 			printk(KERN_ERR
 			       "%s: page pool creation failed for the order %u pool!\n",
 			       __func__, orders[i]);
-			for (j = 0; j < i; j++) {
-				mtk_dmabuf_page_pool_destroy(system_reserve_pools[j]);
-				system_reserve_pools[j] = NULL;
-			}
-			continue;
+			goto fail;
 		}
 		printk(KERN_INFO "%s: order<%d> reserve page pool create success!\n",
 		       __func__, orders[i]);
@@ -851,18 +854,6 @@ static void mtk_sys_heap_reserve_pool_init(struct mtk_dmabuf_page_pool **page_po
 	reserve_extend_info.enabled = 1;
 	reserve_pool_enable = 1;
 
-	reserve_kobj = kobject_create_and_add("reserve_pool", kernel_kobj);
-	if (!reserve_kobj) {
-		printk(KERN_ERR "failed to create reserve pool node.\n");
-		goto kthread;
-	}
-	ret = sysfs_create_group(reserve_kobj, &reserve_pool_attr_group);
-	if (ret) {
-		printk(KERN_ERR "failed to create reserve pool attrs.\n");
-		kobject_put(reserve_kobj);
-	}
-
-kthread:
 	reserve_refill_task = kthread_create_on_node(reserve_pool_refill_kthread,
 						     system_reserve_pools,
 						     NUMA_NO_NODE, "reserve-refill");
@@ -870,7 +861,7 @@ kthread:
 		printk(KERN_ERR "%s: failed to create reserve-refill: %ld\n",
 		       __func__, PTR_ERR(reserve_refill_task));
 		reserve_refill_task = NULL;
-		return;
+		goto fail;
 	}
 	wake_up_process(reserve_refill_task);
 	ret = sched_setattr(reserve_refill_task, &attr);
@@ -883,6 +874,30 @@ kthread:
 		if (system_reserve_pools[i])
 			system_reserve_pools[i]->refill_kthread = reserve_refill_task;
 	}
+
+	reserve_kobj = kobject_create_and_add("reserve_pool", kernel_kobj);
+	if (!reserve_kobj) {
+		printk(KERN_ERR "failed to create reserve pool node.\n");
+		return;
+	}
+	ret = sysfs_create_group(reserve_kobj, &reserve_pool_attr_group);
+	if (ret) {
+		printk(KERN_ERR "failed to create reserve pool attrs.\n");
+		kobject_put(reserve_kobj);
+	}
+	return;
+
+fail:
+	for (j = 0; j < NUM_ORDERS; j++) {
+		if (system_reserve_pools[j]) {
+			mtk_dmabuf_page_pool_destroy(system_reserve_pools[j]);
+			system_reserve_pools[j] = NULL;
+		}
+	}
+	reserve_extend_info.enabled = 0;
+	reserve_pool_enable = 0;
+	reserve_init_failed = true;
+	printk(KERN_ERR "reserve_pool: init failed, feature disabled\n");
 }
 
 static bool smmu_v3_enable;
