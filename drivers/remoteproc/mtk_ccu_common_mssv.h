@@ -27,11 +27,7 @@
 #define MTK_CCU1_DEV_NAME           "ccu_rproc1"
 #define MTK_CCU_CAM_MAIN_NAME       "ccucammain"
 
-// #if defined(SECURE_CCU)
 #define CCU_FW_NAME					"lib3a.ccu"
-// #else
-// #define CCU_FW_NAME					"lib3a.ccu"
-// #endif
 
 #define MTK_CCU_MAGICNO             'c'
 #define MTK_CCU_IOCTL_WAIT_IRQ               _IOW(MTK_CCU_MAGICNO,   0, int)
