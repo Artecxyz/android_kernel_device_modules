@@ -256,6 +256,10 @@ void mi_alter_futex_plist_add(void *data, struct plist_node *node,
 		entry = list_entry(cursor, struct plist_node, node_list);
 		other = container_of(entry, struct futex_q, list);
 		waiter = other->task;
+		if (!waiter) {
+			cursor = next;
+			continue;
+		}
 		if ((!other->pi_state || !other->rt_waiter) &&
 		    (u32)(waiter->policy - 1U) > 1 &&
 		    !mi_vip_task(waiter) && !mi_link_vip_task(waiter)) {
