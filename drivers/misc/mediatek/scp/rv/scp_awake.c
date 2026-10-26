@@ -31,6 +31,12 @@
 #include <mt-plat/aee.h>
 #include <linux/delay.h>
 #include <linux/regmap.h>
+#include <linux/debugfs.h>
+#include <linux/atomic.h>
+#include <linux/jiffies.h>
+#include <linux/irqflags.h>
+#include <linux/processor.h>
+#include <linux/smp.h>
 #include "scp_feature_define.h"
 #include "scp_ipi_pin.h"
 #include "scp_helper.h"
@@ -47,6 +53,198 @@ static struct cal {
 #endif
 
 struct mutex scp_awake_mutexs[SCP_CORE_TOTAL];
+
+#define SCP_FI_FOREVER		0xFFFFFFFFu
+/* MTK_SIP_TINYSYS_SCP_CONTROL = ARM_SMCCC_CALL_VAL(FAST, SMC64, SIP, 0x528) */
+#define SCP_FI_SIP_SCP_CTRL	0xC2000528UL
+
+static u32 scp_fi_armed_ms;	/* 0=off, SCP_FI_FOREVER=forever, else one-shot ms */
+static unsigned int scp_fi_trace;
+static atomic_t scp_fi_trig_cnt = ATOMIC_INIT(0);
+static u32 scp_fi_last_ms;
+static unsigned int scp_fi_last_cpu;
+
+static noinline void scp_fi_stall(u32 ms, const char *mode)
+{
+	unsigned long start = jiffies;
+
+	scp_fi_last_ms = ms;
+	scp_fi_last_cpu = raw_smp_processor_id();
+	atomic_inc(&scp_fi_trig_cnt);
+
+	pr_info("scp_fi: STALL enter cpu=%u mode=%s ms=%u irqs=%d\n",
+		scp_fi_last_cpu, mode, ms, irqs_disabled());
+
+	if (ms == SCP_FI_FOREVER) {
+		for (;;)
+			cpu_relax();
+	}
+
+	while (time_before(jiffies, start + msecs_to_jiffies(ms)))
+		cpu_relax();
+
+	pr_info("scp_fi: STALL exit cpu=%u ms=%u\n", raw_smp_processor_id(), ms);
+}
+
+#define scp_fi_ent(a1, a2)							\
+	do {									\
+		if (unlikely(READ_ONCE(scp_fi_trace)))				\
+			pr_info("F6SMC ent a0=0x%08lx a1=0x%08lx a2=0x%08lx\n",	\
+				SCP_FI_SIP_SCP_CTRL, (unsigned long)(a1),	\
+				(unsigned long)(a2));				\
+	} while (0)
+#define scp_fi_ret(r)								\
+	do {									\
+		if (unlikely(READ_ONCE(scp_fi_trace)))				\
+			pr_info("F6SMC ret a0=0x%08lx\n", (unsigned long)(r));	\
+	} while (0)
+#define scp_fi_ev(fmt, ...)							\
+	do {									\
+		if (unlikely(READ_ONCE(scp_fi_trace)))				\
+			pr_info("scp_fi: " fmt, ##__VA_ARGS__);			\
+	} while (0)
+
+static int scp_fi_parse_ms(const char __user *ubuf, size_t len, u32 *out)
+{
+	char kbuf[24];
+	char *p;
+	long v;
+	int ret;
+
+	if (len >= sizeof(kbuf))
+		return -EINVAL;
+	if (copy_from_user(kbuf, ubuf, len))
+		return -EFAULT;
+	kbuf[len] = '\0';
+	p = strim(kbuf);
+
+	if (sysfs_streq(p, "forever")) {
+		*out = SCP_FI_FOREVER;
+		return 0;
+	}
+	ret = kstrtol(p, 0, &v);
+	if (ret)
+		return ret;
+	if (v < 0) {
+		*out = SCP_FI_FOREVER;
+		return 0;
+	}
+	if (v > 3600000)
+		return -EINVAL;
+	*out = (u32)v;
+	return 0;
+}
+
+static ssize_t scp_fi_arm_write(struct file *filp, const char __user *ubuf,
+				size_t len, loff_t *off)
+{
+	u32 ms;
+	int ret;
+
+	ret = scp_fi_parse_ms(ubuf, len, &ms);
+	if (ret)
+		return ret;
+	xchg(&scp_fi_armed_ms, ms);
+	if (ms == SCP_FI_FOREVER)
+		pr_notice("scp_fi: organic armed FOREVER (next awake_lock slow path takes the fall)\n");
+	else if (ms)
+		pr_notice("scp_fi: organic armed one-shot ms=%u\n", ms);
+	else
+		pr_notice("scp_fi: organic disarmed\n");
+	return len;
+}
+
+static ssize_t scp_fi_direct_write(struct file *filp, const char __user *ubuf,
+				   size_t len, loff_t *off)
+{
+	unsigned long flags;
+	u32 ms;
+	int ret;
+
+	ret = scp_fi_parse_ms(ubuf, len, &ms);
+	if (ret)
+		return ret;
+	if (!ms)
+		return len;
+	pr_notice("scp_fi: direct stall cpu=%u ms=%u begin\n",
+		  raw_smp_processor_id(), ms);
+	spin_lock_irqsave(&scp_awake_spinlock, flags);
+	scp_fi_stall(ms, "direct");
+	spin_unlock_irqrestore(&scp_awake_spinlock, flags);
+	return len;
+}
+
+static ssize_t scp_fi_trace_write(struct file *filp, const char __user *ubuf,
+				  size_t len, loff_t *off)
+{
+	char kbuf[8];
+	unsigned int v;
+
+	if (len >= sizeof(kbuf))
+		return -EINVAL;
+	if (copy_from_user(kbuf, ubuf, len))
+		return -EFAULT;
+	kbuf[len] = '\0';
+	if (kstrtouint(strim(kbuf), 0, &v))
+		return -EINVAL;
+	WRITE_ONCE(scp_fi_trace, v ? 1u : 0u);
+	pr_notice("scp_fi: trace %s\n", v ? "on" : "off");
+	return len;
+}
+
+static ssize_t scp_fi_status_read(struct file *filp, char __user *ubuf,
+				  size_t len, loff_t *off)
+{
+	char buf[192];
+	u32 armed = READ_ONCE(scp_fi_armed_ms);
+	int n;
+
+	n = scnprintf(buf, sizeof(buf),
+		      "armed_ms=%u (%s)\ntrig_cnt=%d\nlast_cpu=%u last_ms=%u\ntrace=%u\ntimeout_reg=%u\n",
+		      armed,
+		      armed == SCP_FI_FOREVER ? "FOREVER" :
+		      armed ? "ONE-SHOT" : "off",
+		      atomic_read(&scp_fi_trig_cnt),
+		      scp_fi_last_cpu, scp_fi_last_ms,
+		      scp_fi_trace, scp_awake_timeout);
+
+	return simple_read_from_buffer(ubuf, len, off, buf, n);
+}
+
+static const struct file_operations scp_fi_arm_fops = {
+	.owner = THIS_MODULE,
+	.write = scp_fi_arm_write,
+};
+static const struct file_operations scp_fi_direct_fops = {
+	.owner = THIS_MODULE,
+	.write = scp_fi_direct_write,
+};
+static const struct file_operations scp_fi_trace_fops = {
+	.owner = THIS_MODULE,
+	.write = scp_fi_trace_write,
+};
+static const struct file_operations scp_fi_status_fops = {
+	.owner = THIS_MODULE,
+	.read = scp_fi_status_read,
+};
+
+static int __init scp_fi_debugfs_init(void)
+{
+	struct dentry *dir;
+
+	dir = debugfs_create_dir("scp_fi", NULL);
+	if (IS_ERR(dir)) {
+		pr_notice("scp_fi: debugfs dir create fail\n");
+		return 0;
+	}
+	debugfs_create_file("arm", 0200, dir, NULL, &scp_fi_arm_fops);
+	debugfs_create_file("direct", 0200, dir, NULL, &scp_fi_direct_fops);
+	debugfs_create_file("trace", 0600, dir, NULL, &scp_fi_trace_fops);
+	debugfs_create_file("status", 0400, dir, NULL, &scp_fi_status_fops);
+	pr_notice("scp_fi: debugfs ready /sys/kernel/debug/scp_fi/\n");
+	return 0;
+}
+device_initcall(scp_fi_debugfs_init);
 
 
 /*
@@ -80,15 +278,25 @@ int scp_awake_lock(void *_scp_id)
 
 	/* scp unlock awake */
 	spin_lock_irqsave(&scp_awake_spinlock, spin_flags);
+	scp_fi_ev("LOCK acq cpu=%u cnt=%d (%s)\n",
+		  raw_smp_processor_id(), *scp_awake_count, __func__);
 	if (*scp_awake_count > 0) {
 		*scp_awake_count = *scp_awake_count + 1;
 		spin_unlock_irqrestore(&scp_awake_spinlock, spin_flags);
 		return 0;
 	}
 
+	{
+		u32 fi_ms = xchg(&scp_fi_armed_ms, 0);
+
+		if (unlikely(fi_ms))
+			scp_fi_stall(fi_ms, "organic");
+	}
+
 	/*set a direct IPI to awake SCP */
 	/*pr_debug("scp_awake_lock: try to awake %s\n", core_id);*/
-	scp_lpm_req_infra();
+	scp_fi_ent(MTK_TINYSYS_SCP_KERNEL_OP_INFRA_REQ, 0);
+	scp_fi_ret(scp_lpm_req_infra());
 	if (scpreg.scpsys_regmap_en)
 		regmap_write(scpreg.scpsys_regmap,
 				INFRA_IRQ_SET_OFS, 0xA0 | (1 << AP_AWAKE_LOCK));
@@ -148,13 +356,17 @@ int scp_awake_lock(void *_scp_id)
 	/* scp lock awake success*/
 	if (ret != -1) {
 		*scp_awake_count = *scp_awake_count + 1;
-		scp_smc_awake_ctrl(IS_AWAKE_LOCK);
+		scp_fi_ent(MTK_TINYSYS_SCP_KERNEL_OP_AWAKE_CTRL, IS_AWAKE_LOCK);
+		scp_fi_ret(scp_smc_awake_ctrl(IS_AWAKE_LOCK));
 	}
+	scp_fi_ev("LOCK rel cpu=%u cnt=%d (%s)\n",
+		  raw_smp_processor_id(), *scp_awake_count, __func__);
 	spin_unlock_irqrestore(&scp_awake_spinlock, spin_flags);
 
 	if (ret == -1) {
 		pr_notice("%s: awake %s fail.., %dus\n", __func__, core_id, count*10);
-		scp_smc_awake_ctrl(IS_AWAKE_FAIL);
+		scp_fi_ent(MTK_TINYSYS_SCP_KERNEL_OP_AWAKE_CTRL, IS_AWAKE_FAIL);
+		scp_fi_ret(scp_smc_awake_ctrl(IS_AWAKE_FAIL));
 #if SCP_RECOVERY_SUPPORT
 		/*
 		 * It's OK without critical section for below code flow,
@@ -229,6 +441,8 @@ int scp_awake_unlock(void *_scp_id)
 
 	/* scp unlock awake */
 	spin_lock_irqsave(&scp_awake_spinlock, spin_flags);
+	scp_fi_ev("LOCK acq cpu=%u cnt=%d (%s)\n",
+		  raw_smp_processor_id(), *scp_awake_count, __func__);
 	if (*scp_awake_count > 1) {
 		*scp_awake_count = *scp_awake_count - 1;
 		spin_unlock_irqrestore(&scp_awake_spinlock, spin_flags);
@@ -237,7 +451,8 @@ int scp_awake_unlock(void *_scp_id)
 
 	/* WE1: set a direct IPI to release awake SCP */
 	/*pr_debug("scp_awake_lock: try to awake %s\n", core_id);*/
-	scp_lpm_req_infra();
+	scp_fi_ent(MTK_TINYSYS_SCP_KERNEL_OP_INFRA_REQ, 0);
+	scp_fi_ret(scp_lpm_req_infra());
 	if (scpreg.scpsys_regmap_en)
 		regmap_write(scpreg.scpsys_regmap,
 				INFRA_IRQ_SET_OFS, 0xA0 | (1 << AP_AWAKE_UNLOCK));
@@ -302,13 +517,17 @@ int scp_awake_unlock(void *_scp_id)
 		if (*scp_awake_count > 0)
 			*scp_awake_count = *scp_awake_count - 1;
 
-		scp_smc_awake_ctrl(IS_AWAKE_UNLOCK);
+		scp_fi_ent(MTK_TINYSYS_SCP_KERNEL_OP_AWAKE_CTRL, IS_AWAKE_UNLOCK);
+		scp_fi_ret(scp_smc_awake_ctrl(IS_AWAKE_UNLOCK));
 	}
+	scp_fi_ev("LOCK rel cpu=%u cnt=%d (%s)\n",
+		  raw_smp_processor_id(), *scp_awake_count, __func__);
 	spin_unlock_irqrestore(&scp_awake_spinlock, spin_flags);
 
 	if (ret == -1) {
 		pr_notice("%s: awake %s fail.., %dus\n", __func__, core_id, count*10);
-		scp_smc_awake_ctrl(IS_AWAKE_FAIL);
+		scp_fi_ent(MTK_TINYSYS_SCP_KERNEL_OP_AWAKE_CTRL, IS_AWAKE_FAIL);
+		scp_fi_ret(scp_smc_awake_ctrl(IS_AWAKE_FAIL));
 #if SCP_RECOVERY_SUPPORT
 		/*
 		 * It's OK without critical section for below code flow,
