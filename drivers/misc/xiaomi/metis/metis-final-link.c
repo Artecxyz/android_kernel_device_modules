@@ -5,6 +5,7 @@
  * root's explicitly authorized internal kernel/locking/rwsem.h header move. */
 #include <linux/jiffies.h>
 #include <linux/kernel.h>
+#include <linux/stddef.h>
 #include <linux/list.h>
 #include <linux/mm.h>
 #include <linux/mm_types.h>
@@ -28,6 +29,13 @@ struct metis618_rwsem_waiter {
 	bool handoff_set;
 	bool donor_wakeup;
 };
+
+static_assert(sizeof(struct metis618_rwsem_waiter) == 48,
+	      "metis618 rwsem_waiter size mismatch with kernel rwsem_waiter");
+static_assert(offsetof(struct metis618_rwsem_waiter, task) == 16,
+	      "metis618 rwsem_waiter.task offset mismatch");
+static_assert(offsetof(struct metis618_rwsem_waiter, timeout) == 32,
+	      "metis618 rwsem_waiter.timeout offset mismatch");
 
 #include <linux/sched.h>
 #include <linux/sched/clock.h>
