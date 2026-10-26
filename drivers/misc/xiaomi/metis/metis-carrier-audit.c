@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include <linux/bpf.h>
+#include <linux/btf.h>
+#include <linux/init.h>
+#include <linux/kernel.h>
+#include <linux/list.h>
+#include <linux/plist.h>
+#include <linux/rwsem.h>
+#include <linux/string.h>
+#include "metis_common.h"
+#include "metis_classify.h"
+#include "metis-final-link.h"
+
+#define METIS_AUDIT_RWSEM_MAGIC	0xab9f19ab00000000ULL
+
+struct metis_audit_fake_waiter {
+	struct list_head list;
+	u8 pad[32];
+};
+
+static bool metis_audit_btf(void)
+{
+	const struct btf *btf;
+	const struct btf_type *t;
+	const struct btf_member *m;
+	const char *mname;
+	s32 id;
+	u16 vlen, i;
+	u32 got_size = 0, got_task = 0, got_timeout = 0;
+	bool kflag;
+	int err = 0;
+
+	btf = bpf_get_btf_vmlinux();
+	if (IS_ERR_OR_NULL(btf)) {
+		pr_info("metis-audit: btf: vmlinux BTF unavailable, SKIP\n");
+		return true;
+	}
+	id = btf_find_by_name_kind(btf, "rwsem_waiter", BTF_KIND_STRUCT);
+	if (id < 0) {
+		pr_warn("metis-audit: btf: rwsem_waiter not found (%d)\n", id);
+		return false;
+	}
+	t = btf_type_by_id(btf, id);
+	got_size = t->size;
+	vlen = BTF_INFO_VLEN(t->info);
+	kflag = BTF_INFO_KFLAG(t->info);
+	m = btf_type_member(t);
+	for (i = 0; i < vlen; i++) {
+		u32 bytes = kflag ? BTF_MEMBER_BIT_OFFSET(m[i].offset) / 8
+				  : m[i].offset;
+
+		mname = btf_name_by_offset(btf, m[i].name_off);
+		if (!mname)
+			continue;
+		if (!strcmp(mname, "task"))
+			got_task = bytes;
+		else if (!strcmp(mname, "timeout"))
+			got_timeout = bytes;
+	}
+	if (got_size != 48)
+		err |= 1;
+	if (got_task != 16)
+		err |= 2;
+	if (got_timeout != 32)
+		err |= 4;
+	pr_info("metis-audit: btf: rwsem_waiter size=%u task@%u timeout@%u (copy: 48/16/32) -> %s\n",
+		got_size, got_task, got_timeout, err ? "MISMATCH" : "ok");
+	return err == 0;
+}
+
+static bool metis_audit_rwsem_reset(void)
+{
+	struct rw_semaphore sem;
+	u64 expect;
+
+	memset(&sem, 0, sizeof(sem));
+	sem.android_oem_data1[0] = 0xdeadbeefcafebabeULL;
+	sem.android_oem_data1[1] = 0x1234ULL;
+	mi_rwsem_init(NULL, &sem);
+	expect = protect_cs ? METIS_AUDIT_RWSEM_MAGIC : 0xdeadbeefcafebabeULL;
+	if (sem.android_oem_data1[0] != expect || sem.android_oem_data1[1] != 0)
+		goto fail;
+	mi_rwsem_init(NULL, &sem);
+	if (sem.android_oem_data1[0] != expect || sem.android_oem_data1[1] != 0)
+		goto fail;
+	pr_info("metis-audit: rwsem-slot reset: ok (magic=%#llx, idempotent)\n",
+		sem.android_oem_data1[0]);
+	return true;
+fail:
+	pr_warn("metis-audit: rwsem-slot reset: MISMATCH (word0=%#llx word1=%#llx expect0=%#llx)\n",
+		sem.android_oem_data1[0], sem.android_oem_data1[1], expect);
+	return false;
+}
+
+static bool metis_audit_rwsem_reentry(void)
+{
+	struct rw_semaphore sem;
+	struct metis_audit_fake_waiter w;
+	bool already;
+	bool ok = true;
+
+	memset(&sem, 0, sizeof(sem));
+	INIT_LIST_HEAD(&sem.wait_list);
+
+	memset(&w, 0, sizeof(w));
+	INIT_LIST_HEAD(&w.list);
+	already = false;
+	do_rwsem_list_insert((struct metis618_rwsem_waiter *)&w, &sem,
+			     &already, 0);
+	if (!already || sem.wait_list.next != &sem.wait_list)
+		ok = false;
+	pr_info("metis-audit: rwsem reentry guard: %s (already=%d)\n",
+		(already && sem.wait_list.next == &sem.wait_list) ? "ok" :
+								    "MISMATCH",
+		already);
+
+	memset(&w, 0, sizeof(w));
+	INIT_LIST_HEAD(&w.list);
+	already = false;
+	do_rwsem_list_insert((struct metis618_rwsem_waiter *)&w, &sem,
+			     &already, 5);
+	if (already || sem.wait_list.next != &sem.wait_list)
+		ok = false;
+	pr_info("metis-audit: rwsem prio5 gate: %s\n",
+		!already ? "ok" : "MISMATCH");
+
+	memset(&w, 0, sizeof(w));
+	INIT_LIST_HEAD(&w.list);
+	already = false;
+	do_rwsem_list_insert((struct metis618_rwsem_waiter *)&w, &sem,
+			     &already, 0);
+	if (!already || sem.wait_list.next != &w.list)
+		ok = false;
+	pr_info("metis-audit: rwsem fresh insert: %s\n",
+		(already && sem.wait_list.next == &w.list) ? "ok" : "MISMATCH");
+	return ok;
+}
+
+static bool metis_audit_futex_contract(void)
+{
+	struct plist_head head;
+	struct plist_node node;
+	bool already;
+	bool ok = true;
+
+	plist_head_init(&head);
+	plist_node_init(&node, 100);
+
+	already = true;
+	mi_alter_futex_plist_add(NULL, &node, &head, &already);
+	if (head.node_list.next != &head.node_list)
+		ok = false;
+	pr_info("metis-audit: futex already passthrough: %s\n",
+		head.node_list.next == &head.node_list ? "ok" : "MISMATCH");
+
+	already = false;
+	mi_alter_futex_plist_add(NULL, &node, &head, &already);
+	if (head.node_list.next != &head.node_list)
+		ok = false;
+	pr_info("metis-audit: futex smoke: %s\n",
+		head.node_list.next == &head.node_list ? "ok" : "MISMATCH");
+	return ok;
+}
+
+static int __init metis_carrier_audit_init(void)
+{
+	bool btf, reset, reentry, futex;
+
+	btf = metis_audit_btf();
+	reset = metis_audit_rwsem_reset();
+	reentry = metis_audit_rwsem_reentry();
+	futex = metis_audit_futex_contract();
+
+	pr_info("metis-audit: RESULT=%s btf=%s rwsem_reset=%s rwsem_reentry=%s futex=%s (mutex payload/side-table retired: #139/#161 surfaces structurally gone)\n",
+		(btf && reset && reentry && futex) ? "GREEN" : "RED",
+		btf ? "ok" : "FAIL", reset ? "ok" : "FAIL",
+		reentry ? "ok" : "FAIL", futex ? "ok" : "FAIL");
+	WARN_ON(!(btf && reset && reentry && futex));
+	return 0;
+}
+late_initcall(metis_carrier_audit_init);
