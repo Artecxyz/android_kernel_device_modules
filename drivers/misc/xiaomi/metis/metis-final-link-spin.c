@@ -22,12 +22,10 @@
 
 /* Existing metis_blocked.h records these as Xiaomi OEM payloads, never native
  * mutex/rwsem layouts. Validation quirks match stock and are not repaired. */
-struct metis_mutex_oem_unknown *metis_mutex_side_lookup(struct mutex *lock);
-struct metis_mutex_oem_unknown *mutex_oem_attach(struct mutex *lock);
-struct metis_mutex_oem_unknown *mutex_oem_clear(struct mutex *lock);
 static struct metis_mutex_oem_unknown *spin_mutex_data(struct mutex *lock)
 {
-	return metis_mutex_side_lookup(lock);
+	return lock ? (struct metis_mutex_oem_unknown *)lock->android_oem_data1
+		    : NULL;
 }
 
 static struct metis_rwsem_oem_unknown *spin_rwsem_data(struct rw_semaphore *sem)
@@ -121,21 +119,11 @@ void mi_mutex_init(void *unused, struct mutex *lock)
 {
 	struct metis_mutex_oem_unknown *data;
 
-	if (!protect_cs)
-		return;
-	data = mutex_oem_attach(lock);
+	data = spin_mutex_data(lock);
 	if (!data)
 		return;
 	data->deadline_08 = 0;
-	data->unknown_00 = 0x149f194f;
-}
-
-static void mi_mutex_task_exit(void *unused, struct task_struct *task)
-{
-	if (!protect_cs)
-		return;
-	mutex_oem_clear(&task->futex_exit_mutex);
-	mutex_oem_clear(&task->perf_event_mutex);
+	data->unknown_00 = protect_cs ? 0x149f194f : 0;
 }
 
 /* .text+0x1bbf0, virtual 00124618; native hook proves ignored lock/taken. */
@@ -371,7 +359,6 @@ void register_cs_hooks(void)
 	register_trace_android_vh_rwsem_opt_spin_finish(mi_rwsem_opt_spin_finish, NULL);
 	register_trace_android_vh_rwsem_can_spin_on_owner(mi_rwsem_can_spin_on_owner, NULL);
 	register_trace_android_vh_mutex_init(mi_mutex_init, NULL);
-	register_trace_android_vh_lock_task_exit(mi_mutex_task_exit, NULL);
 	register_trace_android_vh_rwsem_init(mi_rwsem_init, NULL);
 	register_trace_android_vh_record_rwsem_writer_owned(mi_record_rwsem_writer_owned_hook, NULL);
 	register_trace_android_vh_clear_rwsem_writer_owned(mi_clear_rwsem_writer_owned_hook, NULL);
@@ -388,7 +375,6 @@ void unregister_cs_hooks(void)
 	unregister_trace_android_vh_rwsem_opt_spin_finish(mi_rwsem_opt_spin_finish, NULL);
 	unregister_trace_android_vh_rwsem_can_spin_on_owner(mi_rwsem_can_spin_on_owner, NULL);
 	unregister_trace_android_vh_mutex_init(mi_mutex_init, NULL);
-	unregister_trace_android_vh_lock_task_exit(mi_mutex_task_exit, NULL);
 	unregister_trace_android_vh_rwsem_init(mi_rwsem_init, NULL);
 	unregister_trace_android_vh_record_rwsem_writer_owned(mi_record_rwsem_writer_owned_hook, NULL);
 	unregister_trace_android_vh_clear_rwsem_writer_owned(mi_clear_rwsem_writer_owned_hook, NULL);

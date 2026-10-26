@@ -676,7 +676,7 @@ void qi_vh_binder_unregister(void)
 static void qi_mutex_init(void *unused, struct mutex *lock)
 {
 	if (lock)
-		lock->android_oem_data1 = 0;
+		atomic_set(qi_mutex_waiters(lock), 0);
 }
 
 int qi_vh_mutex_register(void)

@@ -5,7 +5,6 @@
 #include <linux/rwsem.h>
 #include <linux/sched.h>
 #include <linux/jiffies.h>
-#include <linux/hashtable.h>
 #include <linux/cpu.h>
 #include <linux/preempt.h>
 #include <linux/smp.h>
@@ -22,93 +21,10 @@
 
 #define METIS_RWSEM_TAG_UNKNOWN 0xab9f19ab00000000ULL
 
-#define METIS_MUTEX_SIDE_BUCKETS 1024
-static struct hlist_head mutex_side_table[METIS_MUTEX_SIDE_BUCKETS];
-static struct hlist_head mutex_side_free_list;
-static DEFINE_SPINLOCK(mutex_side_lock);
-
-struct metis_mutex_side_entry {
-	struct hlist_node node;
-	void *lock_key;
-	struct metis_mutex_oem_unknown payload;
-};
-
-/* Caller must hold mutex_side_lock. */
-static struct metis_mutex_side_entry *mutex_side_find(struct mutex *lock)
-{
-	struct metis_mutex_side_entry *e;
-
-	hash_for_each_possible(mutex_side_table, e, node, (unsigned long)lock)
-		if (e->lock_key == (void *)lock)
-			return e;
-	return NULL;
-}
-
 static struct metis_mutex_oem_unknown *mutex_oem_unknown(struct mutex *lock)
 {
-	struct metis_mutex_side_entry *e;
-	unsigned long flags;
-
-	if (!lock)
-		return NULL;
-	spin_lock_irqsave(&mutex_side_lock, flags);
-	e = mutex_side_find(lock);
-	spin_unlock_irqrestore(&mutex_side_lock, flags);
-	return e ? &e->payload : NULL;
-}
-
-struct metis_mutex_oem_unknown *metis_mutex_side_lookup(struct mutex *lock)
-{
-	return mutex_oem_unknown(lock);
-}
-
-struct metis_mutex_oem_unknown *mutex_oem_attach(struct mutex *lock)
-{
-	struct metis_mutex_side_entry *e;
-	unsigned long flags;
-
-	if (!lock)
-		return NULL;
-	spin_lock_irqsave(&mutex_side_lock, flags);
-	e = mutex_side_find(lock);
-	if (e) {
-		memset(&e->payload, 0, sizeof(e->payload));
-		spin_unlock_irqrestore(&mutex_side_lock, flags);
-		return &e->payload;
-	}
-	e = hlist_entry_safe(mutex_side_free_list.first,
-			     struct metis_mutex_side_entry, node);
-	if (e) {
-		hlist_del(&e->node);
-		e->lock_key = (void *)lock;
-		memset(&e->payload, 0, sizeof(e->payload));
-		hash_add(mutex_side_table, &e->node, (unsigned long)lock);
-		spin_unlock_irqrestore(&mutex_side_lock, flags);
-		return &e->payload;
-	}
-	spin_unlock_irqrestore(&mutex_side_lock, flags);
-	e = kzalloc(sizeof(*e), GFP_ATOMIC);
-	if (!e)
-		return NULL;
-	spin_lock_irqsave(&mutex_side_lock, flags);
-	e->lock_key = (void *)lock;
-	hash_add(mutex_side_table, &e->node, (unsigned long)lock);
-	spin_unlock_irqrestore(&mutex_side_lock, flags);
-	return &e->payload;
-}
-
-void mutex_oem_clear(struct mutex *lock)
-{
-	struct metis_mutex_side_entry *e;
-	unsigned long flags;
-
-	spin_lock_irqsave(&mutex_side_lock, flags);
-	e = mutex_side_find(lock);
-	if (e) {
-		hash_del(&e->node);
-		hlist_add_head(&e->node, &mutex_side_free_list);
-	}
-	spin_unlock_irqrestore(&mutex_side_lock, flags);
+	return lock ? (struct metis_mutex_oem_unknown *)lock->android_oem_data1
+		    : NULL;
 }
 
 static struct metis_rwsem_oem_unknown *rwsem_oem_unknown(struct rw_semaphore *sem)
@@ -201,7 +117,7 @@ static void rwsem_record_trace_unknown(struct rw_semaphore *sem, bool reader)
 
 void set_mutex_vip_blocked(struct mutex *lock)
 {
-	struct metis_mutex_oem_unknown *data = mutex_oem_attach(lock);
+	struct metis_mutex_oem_unknown *data = mutex_oem_unknown(lock);
 
 	if (!data || !mutex_zero_unknown(data))
 		return;
@@ -249,7 +165,6 @@ void clear_mutex_blocked_info(struct task_struct *task, struct mutex *lock)
 	data->unknown_00 = protect_cs ? 0x149f0000 :
 					 data->unknown_00 & 0xffff0000;
 	data->deadline_08 = 0;
-	mutex_oem_clear(lock);
 }
 
 metis_mutex_blocked_result_unknown vip_blocked_on_mutex(struct mutex *lock)
