@@ -163,6 +163,11 @@ static __always_inline bool mtk_task_data_ok(void)
 
 #define MTK_TASK_DATA_ABSENT()	unlikely(!mtk_task_data_ok())
 
+#include "rodin_tail.h"
+
+static_assert(sizeof(struct mtk_task) == RODIN_TAIL_MTK_SIZE,
+		"RODIN_TAIL_MTK_SIZE does not match sizeof(struct mtk_task)");
+
 #define mtk_task_data_guard_fail(tag)							\
 do {												\
 	pr_err("%s: task_struct tail size %d bytes < required %d bytes -- boot cmdline must include "\
