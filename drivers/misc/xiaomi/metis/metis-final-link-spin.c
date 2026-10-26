@@ -25,6 +25,7 @@
 /* Existing metis_blocked.h records these as Xiaomi OEM payloads, never native
  * mutex/rwsem layouts. Validation quirks match stock and are not repaired. */
 struct metis_mutex_oem_unknown *metis_mutex_side_lookup(struct mutex *lock);
+struct metis_mutex_oem_unknown *mutex_oem_attach(struct mutex *lock);
 static struct metis_mutex_oem_unknown *spin_mutex_data(struct mutex *lock)
 {
 	return metis_mutex_side_lookup(lock);
@@ -123,7 +124,9 @@ void mi_mutex_init(void *unused, struct mutex *lock)
 
 	if (!protect_cs)
 		return;
-	data = spin_mutex_data(lock);
+	data = mutex_oem_attach(lock);
+	if (!data)
+		return;
 	data->deadline_08 = 0;
 	data->unknown_00 = 0x149f194f;
 }
