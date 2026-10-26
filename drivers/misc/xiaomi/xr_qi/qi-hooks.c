@@ -327,8 +327,17 @@ static void do_mutex_list_jump(struct mutex *lock, struct mutex_waiter *waiter, 
 static void qi_alter_mutex_list(void *unused, struct mutex *lock, struct mutex_waiter *waiter,
 				struct list_head *head, bool *already)
 {
-	if (!is_qi_feat_enabled(3) || IS_ERR_OR_NULL(lock) || IS_ERR_OR_NULL(waiter) ||
+	struct mutex_waiter *entry;
+	if (IS_ERR_OR_NULL(lock) || IS_ERR_OR_NULL(waiter) ||
 	    IS_ERR_OR_NULL(head) || IS_ERR_OR_NULL(already) || *already)
+		return;
+	list_for_each_entry(entry, head, list) {
+		if (entry == waiter) {
+			*already = true;
+			return;
+		}
+	}
+	if (!is_qi_feat_enabled(3))
 		return;
 	get_task_struct(waiter->task);
 	if (is_qos_task(waiter->task))
@@ -438,10 +447,19 @@ static void do_rwsem_list_jump_and_inherit(struct rwsem_waiter *waiter,
 static void qi_alter_rwsem_list(void *unused, struct rwsem_waiter *waiter,
 				struct rw_semaphore *sem, bool *already)
 {
+	struct rwsem_waiter *entry;
 	struct task_struct *owner;
 	unsigned long word;
-	if (!is_qi_feat_enabled(5) || IS_ERR_OR_NULL(sem) || IS_ERR_OR_NULL(waiter) ||
+	if (IS_ERR_OR_NULL(sem) || IS_ERR_OR_NULL(waiter) ||
 	    IS_ERR_OR_NULL(already) || *already)
+		return;
+	list_for_each_entry(entry, &sem->wait_list, list) {
+		if (entry == waiter) {
+			*already = true;
+			return;
+		}
+	}
+	if (!is_qi_feat_enabled(5))
 		return;
 	get_task_struct(waiter->task);
 	if (is_qos_task(waiter->task)) {
