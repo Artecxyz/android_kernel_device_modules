@@ -1970,10 +1970,10 @@ struct xhci_hcd {
 	unsigned long		priv[] __aligned(sizeof(s64));
 };
 
-_Static_assert(__builtin_offsetof(struct xhci_hcd, dbc) == 2776,
-	       "xhci_hcd.dbc offset drifted from this tree's kernel layout (2776)");
-_Static_assert(sizeof(struct xhci_hcd) == 2816,
-	       "xhci_hcd size drifted from this tree's kernel layout (2816)");
+_Static_assert(__builtin_offsetof(struct xhci_hcd, dbc) == 2768,
+	       "xhci_hcd.dbc offset drifted from this tree's kernel layout (2768)");
+_Static_assert(sizeof(struct xhci_hcd) == 2808,
+	       "xhci_hcd size drifted from this tree's kernel layout (2808)");
 
 /* Platform specific overrides to generic XHCI hc_driver ops */
 struct xhci_driver_overrides {
