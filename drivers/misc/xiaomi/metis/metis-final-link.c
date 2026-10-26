@@ -253,6 +253,10 @@ void mi_alter_futex_plist_add(void *data, struct plist_node *node,
 	while (cursor != &head->node_list) {
 		next = cursor->next;
 		entry = list_entry(cursor, struct plist_node, node_list);
+		if (entry == node) {
+			*already_on_hb = true;
+			return;
+		}
 		other = container_of(entry, struct futex_q, list);
 		waiter = other->task;
 		if (!waiter) {
@@ -573,6 +577,17 @@ void mi_rwsem_list_add_hook(void *unused, struct rwsem_waiter *waiter_opaque,
 		protect_pre_cs_task(task);
 	if (!waiter || !sem)
 		return;
+	{
+		struct list_head *cur = READ_ONCE(sem->wait_list.prev);
+
+		while (cur && cur != &sem->wait_list) {
+			if (cur == &waiter->list) {
+				*already_on_list = true;
+				return;
+			}
+			cur = READ_ONCE(cur->prev);
+		}
+	}
 	priority = task_prio_for_rwsem_insert(task);
 	if (!protect_cs)
 		goto insert;
