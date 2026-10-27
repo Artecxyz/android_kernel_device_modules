@@ -282,9 +282,14 @@ int scp_awake_lock(void *_scp_id)
 		  raw_smp_processor_id(), *scp_awake_count, __func__);
 	if (*scp_awake_count > 0) {
 		*scp_awake_count = *scp_awake_count + 1;
+		scp_fi_ev("LOCK rel cpu=%u cnt=%d (%s fast)\n",
+			  raw_smp_processor_id(), *scp_awake_count, __func__);
 		spin_unlock_irqrestore(&scp_awake_spinlock, spin_flags);
 		return 0;
 	}
+	scp_fi_ev("LOCK rel cpu=%u cnt=%d (%s smc-gap)\n",
+		  raw_smp_processor_id(), *scp_awake_count, __func__);
+	spin_unlock_irqrestore(&scp_awake_spinlock, spin_flags);
 
 	{
 		u32 fi_ms = xchg(&scp_fi_armed_ms, 0);
@@ -297,6 +302,18 @@ int scp_awake_lock(void *_scp_id)
 	/*pr_debug("scp_awake_lock: try to awake %s\n", core_id);*/
 	scp_fi_ent(MTK_TINYSYS_SCP_KERNEL_OP_INFRA_REQ, 0);
 	scp_fi_ret(scp_lpm_req_infra());
+
+	spin_lock_irqsave(&scp_awake_spinlock, spin_flags);
+	scp_fi_ev("LOCK acq cpu=%u cnt=%d (%s window)\n",
+		  raw_smp_processor_id(), *scp_awake_count, __func__);
+	if (*scp_awake_count > 0) {
+		*scp_awake_count = *scp_awake_count + 1;
+		scp_fi_ev("LOCK rel cpu=%u cnt=%d (%s window-fast)\n",
+			  raw_smp_processor_id(), *scp_awake_count, __func__);
+		spin_unlock_irqrestore(&scp_awake_spinlock, spin_flags);
+		scp_lpm_rel_infra();
+		return 0;
+	}
 	if (scpreg.scpsys_regmap_en)
 		regmap_write(scpreg.scpsys_regmap,
 				INFRA_IRQ_SET_OFS, 0xA0 | (1 << AP_AWAKE_LOCK));
@@ -354,14 +371,16 @@ int scp_awake_lock(void *_scp_id)
 		writel(0xA0 | (1 << AP_AWAKE_LOCK), INFRA_IRQ_CLEAR);
 
 	/* scp lock awake success*/
-	if (ret != -1) {
+	if (ret != -1)
 		*scp_awake_count = *scp_awake_count + 1;
-		scp_fi_ent(MTK_TINYSYS_SCP_KERNEL_OP_AWAKE_CTRL, IS_AWAKE_LOCK);
-		scp_fi_ret(scp_smc_awake_ctrl(IS_AWAKE_LOCK));
-	}
 	scp_fi_ev("LOCK rel cpu=%u cnt=%d (%s)\n",
 		  raw_smp_processor_id(), *scp_awake_count, __func__);
 	spin_unlock_irqrestore(&scp_awake_spinlock, spin_flags);
+
+	if (ret != -1) {
+		scp_fi_ent(MTK_TINYSYS_SCP_KERNEL_OP_AWAKE_CTRL, IS_AWAKE_LOCK);
+		scp_fi_ret(scp_smc_awake_ctrl(IS_AWAKE_LOCK));
+	}
 
 	if (ret == -1) {
 		pr_notice("%s: awake %s fail.., %dus\n", __func__, core_id, count*10);
@@ -445,14 +464,31 @@ int scp_awake_unlock(void *_scp_id)
 		  raw_smp_processor_id(), *scp_awake_count, __func__);
 	if (*scp_awake_count > 1) {
 		*scp_awake_count = *scp_awake_count - 1;
+		scp_fi_ev("LOCK rel cpu=%u cnt=%d (%s fast)\n",
+			  raw_smp_processor_id(), *scp_awake_count, __func__);
 		spin_unlock_irqrestore(&scp_awake_spinlock, spin_flags);
 		return 0;
 	}
+	scp_fi_ev("LOCK rel cpu=%u cnt=%d (%s smc-gap)\n",
+		  raw_smp_processor_id(), *scp_awake_count, __func__);
+	spin_unlock_irqrestore(&scp_awake_spinlock, spin_flags);
 
 	/* WE1: set a direct IPI to release awake SCP */
 	/*pr_debug("scp_awake_lock: try to awake %s\n", core_id);*/
 	scp_fi_ent(MTK_TINYSYS_SCP_KERNEL_OP_INFRA_REQ, 0);
 	scp_fi_ret(scp_lpm_req_infra());
+
+	spin_lock_irqsave(&scp_awake_spinlock, spin_flags);
+	scp_fi_ev("LOCK acq cpu=%u cnt=%d (%s window)\n",
+		  raw_smp_processor_id(), *scp_awake_count, __func__);
+	if (*scp_awake_count > 1) {
+		*scp_awake_count = *scp_awake_count - 1;
+		scp_fi_ev("LOCK rel cpu=%u cnt=%d (%s window-fast)\n",
+			  raw_smp_processor_id(), *scp_awake_count, __func__);
+		spin_unlock_irqrestore(&scp_awake_spinlock, spin_flags);
+		scp_lpm_rel_infra();
+		return 0;
+	}
 	if (scpreg.scpsys_regmap_en)
 		regmap_write(scpreg.scpsys_regmap,
 				INFRA_IRQ_SET_OFS, 0xA0 | (1 << AP_AWAKE_UNLOCK));
@@ -516,13 +552,15 @@ int scp_awake_unlock(void *_scp_id)
 
 		if (*scp_awake_count > 0)
 			*scp_awake_count = *scp_awake_count - 1;
-
-		scp_fi_ent(MTK_TINYSYS_SCP_KERNEL_OP_AWAKE_CTRL, IS_AWAKE_UNLOCK);
-		scp_fi_ret(scp_smc_awake_ctrl(IS_AWAKE_UNLOCK));
 	}
 	scp_fi_ev("LOCK rel cpu=%u cnt=%d (%s)\n",
 		  raw_smp_processor_id(), *scp_awake_count, __func__);
 	spin_unlock_irqrestore(&scp_awake_spinlock, spin_flags);
+
+	if (ret != -1) {
+		scp_fi_ent(MTK_TINYSYS_SCP_KERNEL_OP_AWAKE_CTRL, IS_AWAKE_UNLOCK);
+		scp_fi_ret(scp_smc_awake_ctrl(IS_AWAKE_UNLOCK));
+	}
 
 	if (ret == -1) {
 		pr_notice("%s: awake %s fail.., %dus\n", __func__, core_id, count*10);
