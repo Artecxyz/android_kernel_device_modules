@@ -171,7 +171,7 @@ static int __init metis_carrier_audit_init(void)
 	reentry = metis_audit_rwsem_reentry();
 	futex = metis_audit_futex_contract();
 
-	pr_info("metis-audit: RESULT=%s btf=%s rwsem_reset=%s rwsem_reentry=%s futex=%s (mutex payload/side-table retired: #139/#161 surfaces structurally gone)\n",
+	pr_info("metis-audit: RESULT=%s btf=%s rwsem_reset=%s rwsem_reentry=%s futex=%s (mutex payload/side-table retired: surfaces structurally gone)\n",
 		(btf && reset && reentry && futex) ? "GREEN" : "RED",
 		btf ? "ok" : "FAIL", reset ? "ok" : "FAIL",
 		reentry ? "ok" : "FAIL", futex ? "ok" : "FAIL");
