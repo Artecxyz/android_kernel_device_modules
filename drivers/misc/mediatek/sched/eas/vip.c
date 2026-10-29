@@ -1149,6 +1149,9 @@ void vip_cfs_tick(struct rq *rq)
 	if (unlikely(!vip_enable))
 		return;
 
+	if (list_empty_careful(&vrq->vip_tasks))
+		return;
+
 	rq_lock(rq, &rf);
 
 	if (vts->vip_list.next && !link_with_others(&vts->vip_list))
