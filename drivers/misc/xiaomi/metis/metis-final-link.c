@@ -147,7 +147,8 @@ u32 do_set_lock_vip(struct task_struct *owner, struct task_struct *waiter,
 			clean_mi_vip_task_common(owner, 0x2000);
 		}
 	}
-	set_mi_vip_task_common(owner, 0x2000, 50);
+	if (owner->policy - 3U < 0xfffffffeU)
+		set_mi_vip_task_common_noresched(owner, 0x2000, 50);
 	if (link_debug)
 		pr_info("metis-link: metis link: %s vtsk %d src task, pid = %d, name = %s\n",
 			type, owner->pid, waiter->pid, waiter->comm);
