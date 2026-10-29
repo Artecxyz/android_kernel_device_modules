@@ -179,13 +179,6 @@ static void sched_queue_task_hook(void *data, struct rq *rq, struct task_struct 
 
 	irq_log_store();
 
-#if IS_ENABLED(CONFIG_MTK_SCHED_FAST_LOAD_TRACKING)
-	if (type == enqueue)
-		flt_rvh_enqueue_task(data, rq, p, flags);
-	else if (type == dequeue)
-		flt_rvh_dequeue_task(data, rq, p, flags);
-#endif
-
 	if (type == enqueue) {
 		struct uclamp_se *uc_min_req, *uc_max_req;
 

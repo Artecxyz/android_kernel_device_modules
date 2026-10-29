@@ -1313,6 +1313,16 @@ static void flt_register_kernel_hooks(void)
 		flt_android_rvh_tick_entry, NULL);
 	if (ret)
 		pr_info("register android_rvh_tick_entry failed\n");
+
+	ret = register_trace_android_rvh_enqueue_task(
+		flt_rvh_enqueue_task, NULL);
+	if (ret)
+		pr_info("register android_rvh_enqueue_task failed\n");
+
+	ret = register_trace_android_rvh_dequeue_task(
+		flt_rvh_dequeue_task, NULL);
+	if (ret)
+		pr_info("register android_rvh_dequeue_task failed\n");
 }
 
 void flt_cal_init(void)
