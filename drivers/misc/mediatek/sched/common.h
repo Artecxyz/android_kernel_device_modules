@@ -16,6 +16,11 @@
 
 static inline bool mtk_task_migratable(const struct task_struct *p)
 {
+	if (READ_ONCE(p->blocked_on.lock)) {
+		pr_info_ratelimited("mtkmig: refuse blocked-on %s[%d]\n",
+				    p->comm, p->pid);
+		return false;
+	}
 	return READ_ONCE(p->on_rq) == TASK_ON_RQ_QUEUED && !p->se.sched_delayed;
 }
 
