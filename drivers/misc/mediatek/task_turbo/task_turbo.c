@@ -1465,6 +1465,9 @@ static void rwsem_stop_turbo_inherit(struct rw_semaphore *sem)
 	int i;
 	bool found = false;
 
+	if (sched_proxy_exec())
+		return;
+
 	spin_lock_irqsave(&RWSEM_SPIN_LOCK, flags);
 	inherited_owner = get_inherit_task(sem);
 	if (!inherited_owner)
@@ -1533,6 +1536,9 @@ static void rwsem_start_turbo_inherit(struct rw_semaphore *sem)
 	bool found = false;
 
 	if (!sub_feat_enable(SUB_FEAT_LOCK))
+		return;
+
+	if (sched_proxy_exec())
 		return;
 
 	spin_lock_irqsave(&RWSEM_SPIN_LOCK, flags);
