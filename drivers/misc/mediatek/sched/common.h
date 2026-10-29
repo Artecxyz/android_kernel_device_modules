@@ -14,6 +14,11 @@
 	BUILD_BUG_ON(sizeof(mstruct) > (sizeof(u64) *		\
 		ARRAY_SIZE(((kstruct *)0)->android_vendor_data1)))
 
+static inline bool mtk_task_on_rq_active(const struct task_struct *p)
+{
+	return READ_ONCE(p->on_rq) == TASK_ON_RQ_QUEUED && !p->se.sched_delayed;
+}
+
 static inline bool mtk_task_migratable(const struct task_struct *p)
 {
 	if (READ_ONCE(p->blocked_on.lock)) {
@@ -21,7 +26,7 @@ static inline bool mtk_task_migratable(const struct task_struct *p)
 				    p->comm, p->pid);
 		return false;
 	}
-	return READ_ONCE(p->on_rq) == TASK_ON_RQ_QUEUED && !p->se.sched_delayed;
+	return mtk_task_on_rq_active(p);
 }
 
 #define GEAR_HINT_UNSET -1
