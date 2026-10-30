@@ -27,7 +27,6 @@ static bool metis_audit_btf(void)
 	s32 id;
 	u16 vlen, i;
 	u32 got_size = 0, got_task = 0, got_timeout = 0;
-	bool kflag;
 	int err = 0;
 
 	btf = bpf_get_btf_vmlinux();
@@ -43,11 +42,9 @@ static bool metis_audit_btf(void)
 	t = btf_type_by_id(btf, id);
 	got_size = t->size;
 	vlen = BTF_INFO_VLEN(t->info);
-	kflag = BTF_INFO_KFLAG(t->info);
 	m = btf_type_member(t);
 	for (i = 0; i < vlen; i++) {
-		u32 bytes = kflag ? BTF_MEMBER_BIT_OFFSET(m[i].offset) / 8
-				  : m[i].offset;
+		u32 bytes = BTF_MEMBER_BIT_OFFSET(m[i].offset) / 8;
 
 		mname = btf_name_by_offset(btf, m[i].name_off);
 		if (!mname)
@@ -95,44 +92,47 @@ fail:
 static bool metis_audit_rwsem_reentry(void)
 {
 	struct rw_semaphore sem;
-	struct metis_audit_fake_waiter w;
+	struct metis_audit_fake_waiter w_onsrc, w_prio, w_fresh;
+	LIST_HEAD(onsrc);
 	bool already;
 	bool ok = true;
 
 	memset(&sem, 0, sizeof(sem));
 	INIT_LIST_HEAD(&sem.wait_list);
 
-	memset(&w, 0, sizeof(w));
-	INIT_LIST_HEAD(&w.list);
+	memset(&w_onsrc, 0, sizeof(w_onsrc));
+	list_add(&w_onsrc.list, &onsrc);
 	already = false;
-	do_rwsem_list_insert((struct metis618_rwsem_waiter *)&w, &sem,
+	do_rwsem_list_insert((struct metis618_rwsem_waiter *)&w_onsrc, &sem,
 			     &already, 0);
 	if (!already || sem.wait_list.next != &sem.wait_list)
 		ok = false;
 	pr_info("metis-audit: rwsem reentry guard: %s (already=%d)\n",
 		(already && sem.wait_list.next == &sem.wait_list) ? "ok" :
-								    "MISMATCH",
+							  "MISMATCH",
 		already);
+	list_del(&w_onsrc.list);
 
-	memset(&w, 0, sizeof(w));
-	INIT_LIST_HEAD(&w.list);
+	memset(&w_prio, 0, sizeof(w_prio));
+	INIT_LIST_HEAD(&w_prio.list);
 	already = false;
-	do_rwsem_list_insert((struct metis618_rwsem_waiter *)&w, &sem,
+	do_rwsem_list_insert((struct metis618_rwsem_waiter *)&w_prio, &sem,
 			     &already, 5);
 	if (already || sem.wait_list.next != &sem.wait_list)
 		ok = false;
 	pr_info("metis-audit: rwsem prio5 gate: %s\n",
 		!already ? "ok" : "MISMATCH");
 
-	memset(&w, 0, sizeof(w));
-	INIT_LIST_HEAD(&w.list);
+	memset(&w_fresh, 0, sizeof(w_fresh));
+	INIT_LIST_HEAD(&w_fresh.list);
 	already = false;
-	do_rwsem_list_insert((struct metis618_rwsem_waiter *)&w, &sem,
+	do_rwsem_list_insert((struct metis618_rwsem_waiter *)&w_fresh, &sem,
 			     &already, 0);
-	if (!already || sem.wait_list.next != &w.list)
+	if (!already || sem.wait_list.next != &w_fresh.list)
 		ok = false;
 	pr_info("metis-audit: rwsem fresh insert: %s\n",
-		(already && sem.wait_list.next == &w.list) ? "ok" : "MISMATCH");
+		(already && sem.wait_list.next == &w_fresh.list) ? "ok" :
+							  "MISMATCH");
 	return ok;
 }
 
