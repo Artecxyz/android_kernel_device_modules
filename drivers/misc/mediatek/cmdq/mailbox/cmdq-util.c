@@ -1356,12 +1356,18 @@ int cmdq_proc_create(void)
 {
 	struct proc_dir_entry *debugDirEntry = NULL;
 	struct proc_dir_entry *entry = NULL;
+	static bool created;
+
+	if (created)
+		return 0;
 
 	debugDirEntry = proc_mkdir("mtk_cmdq_debug", NULL);
 	if (!debugDirEntry) {
 		cmdq_err("debugfs_create_dir cmdq failed");
 		return -EINVAL;
 	}
+
+	created = true;
 
 	if (!cmdq_proc_debug_off) {
 		entry = proc_create("cmdq-status", 0440, debugDirEntry,

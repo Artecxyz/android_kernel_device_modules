@@ -501,6 +501,10 @@ struct cmdq_client *cmdq_mbox_create(struct device *dev, int index)
 	client->client.dev = dev;
 	client->client.tx_block = false;
 	client->client.knows_txdone = true;
+	if (!of_property_present(dev->of_node, "mboxes")) {
+		kfree(client);
+		return NULL;
+	}
 	client->chan = mbox_request_channel(&client->client, index);
 	if (IS_ERR(client->chan)) {
 		cmdq_err("channel request fail:%ld idx:%d",
