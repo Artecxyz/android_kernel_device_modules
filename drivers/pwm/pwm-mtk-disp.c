@@ -425,8 +425,6 @@ static int mtk_disp_pwm_probe(struct platform_device *pdev)
 
 static void mtk_disp_pwm_remove(struct platform_device *pdev)
 {
-	struct mtk_disp_pwm *mdp = platform_get_drvdata(pdev);
-
 }
 
 static const struct mtk_pwm_data mt2701_pwm_data = {
