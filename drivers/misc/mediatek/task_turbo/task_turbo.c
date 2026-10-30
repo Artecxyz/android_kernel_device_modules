@@ -2478,6 +2478,9 @@ static int __init init_task_turbo(void)
 
 	task_turbo_enforce_ct_to_vip_fp = enforce_ct_to_vip;
 
+	extern void init_task_turbo_hook(void);
+	init_task_turbo_hook();
+
 failed:
 	if (ret)
 		pr_err("register hooks failed, ret %d line %d\n", ret, ret_erri_line);

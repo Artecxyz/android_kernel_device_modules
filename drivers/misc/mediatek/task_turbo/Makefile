@@ -15,3 +15,5 @@ ccflags-y += -I$(srctree)/$(src)              # needed for trace events
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/sched/
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/performance/fpsgo_v3/fstb
 obj-$(CONFIG_MTK_TASK_TURBO) += task_turbo.o
+obj-$(CONFIG_MTK_TASK_TURBO) += task_turbo_hook_rb.o
+obj-$(CONFIG_MTK_TASK_TURBO) += task_turbo_api_rb.o
