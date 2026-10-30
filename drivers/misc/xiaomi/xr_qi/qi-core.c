@@ -313,7 +313,6 @@ static struct ctl_table mqos_sysctls[] = {
 	{ .procname = "mutex_qos_opt_spin_time_ns", .data = &sysctl_mutex_qos_opt_spin_time_ns,
 	  .maxlen = sizeof(unsigned int), .mode = 0644, .proc_handler = proc_douintvec_minmax,
 	  .extra1 = SYSCTL_ZERO, .extra2 = SYSCTL_INT_MAX },
-	{ }
 };
 static int qi_sysctl_register(void)
 {
