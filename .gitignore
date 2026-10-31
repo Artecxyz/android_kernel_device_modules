@@ -162,8 +162,3 @@ x509.genkey
 
 # Documentation toolchain
 sphinx_*/
-
-#
-#
-!drivers/input/touchscreen/focaltech_rodin/include/firmware/*.i
-!drivers/input/touchscreen/focaltech_rodin/include/pramboot/*.i
