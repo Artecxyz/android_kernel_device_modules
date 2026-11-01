@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-2.0
+#include <linux/io.h>
+#include <linux/init.h>
+#include <linux/kernel.h>
+
+#include <mtk_lpm_sysfs.h>
+#include <mtk_lp_sysfs.h>
+#include <lpm_dbg_fs_common.h>
+
+#define MCUPM_TCM_PA		0x0C070000UL
+#define WIN_SLOTS_PA		(MCUPM_TCM_PA + 0x6F600)
+#define WIN_MBOX3_V23_PA	(MCUPM_TCM_PA + 0x7E0)
+#define WIN_MBOX3_V1_PA		(MCUPM_TCM_PA + 0xCE0)
+
+#define WIN_SLOTS_N		12
+#define WIN_MBOX3_N		8
+
+static void __iomem *win_slots, *win_v23, *win_v1;
+
+static size_t win_dump(char *p, size_t sz, const char *tag,
+		       void __iomem *base, unsigned int pa, int n)
+{
+	size_t used = 0;
+	int i;
+
+	if (!base) {
+		used += scnprintf(p, sz, "%s: (unmapped)\n", tag);
+		return used;
+	}
+	used += scnprintf(p, sz, "%s @0x%08X:\n", tag, pa);
+	for (i = 0; i < n; i++)
+		used += scnprintf(p + used, sz - used,
+				  "  slot[%2d] = 0x%08x\n", i, readl(base + 4 * i));
+	return used;
+}
+
+static ssize_t mcupm_dep_read(char *ToUserBuf, size_t sz, void *priv)
+{
+	char *p = ToUserBuf;
+	size_t used = 0;
+
+	if (!p)
+		return -EINVAL;
+
+	if (!win_slots) {
+		win_slots = ioremap(WIN_SLOTS_PA, WIN_SLOTS_N * 4);
+		win_v23 = ioremap(WIN_MBOX3_V23_PA, WIN_MBOX3_N * 4);
+		win_v1 = ioremap(WIN_MBOX3_V1_PA, WIN_MBOX3_N * 4);
+		if (!win_slots || !win_v23 || !win_v1)
+			return -ENOMEM;
+	}
+
+	used += scnprintf(p, sz,
+		"==== MCUPM DEPD handshake windows (read-only) ====\n");
+	used += win_dump(p + used, sz - used, "kernel-slot window",
+			 win_slots, WIN_SLOTS_PA, WIN_SLOTS_N);
+	used += scnprintf(p + used, sz - used,
+		"  (slot0=AP_READY slot4=PWR_CTRL_EN slot7=ARMPLL slot8=TASK_STA;"
+		" TASK_STA: 0=uninit 1=init 2=init_finish 3=wait 4=run)\n");
+	used += win_dump(p + used, sz - used, "tf-a mbox3 v2/v3",
+			 win_v23, WIN_MBOX3_V23_PA, WIN_MBOX3_N);
+	used += win_dump(p + used, sz - used, "tf-a mbox3 v1",
+			 win_v1, WIN_MBOX3_V1_PA, WIN_MBOX3_N);
+
+	return used;
+}
+
+static const struct mtk_lp_sysfs_op mcupm_dep_op = {
+	.fs_read = mcupm_dep_read,
+};
+
+static struct mtk_lp_sysfs_handle mcupm_dep_node;
+
+static int __init lpm_dbg_mcupm_dep_init(void)
+{
+	int ret = mtk_lpm_sysfs_entry_node_add("mcupm_dep", 0444,
+					       &mcupm_dep_op, &mcupm_dep_node);
+	if (ret)
+		pr_err("lpm_dbg_mcupm_dep: node add failed %d\n", ret);
+	return 0;
+}
+late_initcall(lpm_dbg_mcupm_dep_init);
+
+MODULE_LICENSE("GPL");
+MODULE_DESCRIPTION("rodin MCUPM DEPD handshake observability (read-only)");
