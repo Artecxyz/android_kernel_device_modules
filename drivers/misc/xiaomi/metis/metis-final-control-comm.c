@@ -12,20 +12,18 @@
 #include <trace/hooks/sched.h>
 #include "metis-final-control.h"
 
+/* Preserve stock subsystem0 lookup and the name access after RCU unlock;
+ * the cgroup/kernfs fields are current native fields, not old offsets. */
 static bool task_group_named(struct task_struct *task, const char *wanted)
 {
 	struct cgroup *group;
 	const char *name;
-	bool matched = false;
 
 	rcu_read_lock();
 	group = task_css_set(task)->subsys[0]->cgroup;
-	if (group && group->kn) {
-		name = group->kn->name;
-		matched = name && !strcmp(wanted, name);
-	}
 	rcu_read_unlock();
-	return matched;
+	name = group->kn->name;
+	return name && !strcmp(wanted, name);
 }
 
 /* str2_in_str1 0012063c, .text+0x17c14..0x17c78. */
@@ -33,6 +31,14 @@ bool str2_in_str1(const char *haystack, const char *needle)
 {
 	if (!strcmp(needle, "*")) return true;
 	return strnstr(haystack, needle, strlen(haystack)) != NULL;
+}
+
+/* is_main_thread_depend 0011f728, .text+0x16d00..0x16d78. */
+bool is_main_thread_depend(struct mi_task_struct *state)
+{
+	u8 *record = get_important_task_info(state);
+
+	return record && (record[0x18] & 4);
 }
 
 /* kernel_set_static_vip 0011f9b8, .text+0x16f90..0x17114. */
@@ -118,22 +124,21 @@ void probe_task_rename(void *unused, struct task_struct *task, bool exec)
 	item->leader_state = leader;
 	INIT_WORK(&item->work, compare_task_comm_work_func);
 	get_task_struct(task->group_leader);
-	if (!queue_work(my_wq, &item->work)) {
-		put_task_struct(task->group_leader);
-		put_task_struct(task);
-		kfree(item);
-	}
+	/* queue result ignored; no queue failure reference release in stock. */
+	queue_work(my_wq, &item->work);
 	return;
 put:
 	put_task_struct(task);
 }
 
-/* probe_android_vh_cgroup_set_task 001201d8, .text+0x177b0..0x17960;
- * native hook formals (void *, int, task *), stock CFIef405919. */
 void probe_android_vh_cgroup_set_task(void *unused, int result,
-				    struct cgroup *cgrp, struct task_struct *task,
+				    struct cgroup *cgroup,
+				    struct task_struct *task,
 				    bool threadgroup)
 {
+	(void)cgroup;
+	(void)threadgroup;
+
 	struct mi_task_struct *state;
 	struct metis_comm_work *item;
 
@@ -150,10 +155,7 @@ void probe_android_vh_cgroup_set_task(void *unused, int result,
 	item->task = task;
 	item->top_app = task_group_named(task, "top-app");
 	INIT_WORK(&item->work, setup_task_wk_func);
-	if (!queue_work(my_wq, &item->work)) {
-		put_task_struct(task);
-		kfree(item);
-	}
+	queue_work(my_wq, &item->work);
 }
 
 /* compare_task_comm_work_func 0012038c, .text+0x17964..0x17c14.
@@ -200,6 +202,8 @@ void compare_task_comm_work_func(struct work_struct *work)
 	kfree(item);
 }
 
+/* setup_task_wk_func 001206a4, .text+0x17c7c..0x17e5c.
+ * Stock walks signal.thread_head unlocked and does not take thread refs. */
 void setup_task_wk_func(struct work_struct *work)
 {
 	struct metis_comm_work *item = container_of(work, struct metis_comm_work, work);
@@ -207,7 +211,6 @@ void setup_task_wk_func(struct work_struct *work)
 	struct mi_task_struct *state;
 	bool vip;
 
-	rcu_read_lock();
 	list_for_each_entry(task, &item->task->signal->thread_head, thread_node) {
 		state = get_mi_task_struct(task);
 		if (!state || !is_top_app_vip(state)) continue;
@@ -225,7 +228,6 @@ void setup_task_wk_func(struct work_struct *work)
 					task->pid, task->comm, task->group_leader->comm);
 		}
 	}
-	rcu_read_unlock();
 	put_task_struct(item->task);
 	kfree(item);
 }
@@ -241,13 +243,6 @@ int metis_comm_monitor_init(void)
 	return 0;
 }
 
-void metis_comm_monitor_exit(void)
-{
-	unregister_trace_android_vh_cgroup_set_task(
-		probe_android_vh_cgroup_set_task, NULL);
-	tracepoint_synchronize_unregister();
-	if (my_wq) {
-		destroy_workqueue(my_wq);
-		my_wq = NULL;
-	}
-}
+/* metis_comm_monitor_exit 0011fc9c/.text+0x17274 is genuinely RET-only;
+ * no hook unregister, flushing or workqueue destruction exists. */
+void metis_comm_monitor_exit(void) { }
