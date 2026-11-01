@@ -212,7 +212,6 @@ phys_addr_t mcupm_reserve_mem_get_size(unsigned int id)
 }
 EXPORT_SYMBOL_GPL(mcupm_reserve_mem_get_size);
 
-#if defined(MODULE)
 static int mcupm_assign_memory_block(void)
 {
 	int ret = 0;
@@ -310,7 +309,6 @@ static int mcupm_map_memory_region(void)
 
 	return 0;
 }
-#else
 static int __init mcupm_reserve_mem_of_init(struct reserved_mem *rmem)
 {
 	unsigned int id;
@@ -408,7 +406,6 @@ static int mcupm_reserve_memory_init(void)
 	return 0;
 }
 
-#endif
 #endif
 
 /* MCUPM HELPER. User is apmcu_sspm_mailbox_read/write*/
@@ -587,13 +584,7 @@ static int mcupm_device_probe(struct platform_device *pdev)
 		skip_logger = false;
 
 #if IS_ENABLED(CONFIG_OF_RESERVED_MEM)
-#if defined(MODULE)
 	if (mcupm_map_memory_region()) {
-		pr_info("[MCUPM] Reserved Memory Failed\n");
-		return 0;
-	}
-#else
-	if (mcupm_reserve_memory_init()) {
 		pr_info("[MCUPM] Reserved Memory Failed\n");
 		return 0;
 	}
@@ -603,7 +594,6 @@ static int mcupm_device_probe(struct platform_device *pdev)
 		mcupm_lock_emi_mpu();
 		post_mcupm_set_emi_mpu();
 	}
-#endif
 #endif
 
 	ret = mtk_ipi_init(pdev);
