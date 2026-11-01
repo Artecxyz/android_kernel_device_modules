@@ -5,6 +5,7 @@
 
 #include <asm/errno.h>
 #include <linux/vseq.h>
+#include <linux/workqueue.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/cpuidle.h>
@@ -62,15 +63,22 @@ static int __init lpm_device_initcall(void)
 	return 0;
 }
 
+static void lpm_validate_delay_fn(struct work_struct *work)
+{
+	cpuidle_pause_and_lock();
+	lpm_smc_cpu_pm(VALIDATE_PWR_STATE_CTRL, MT_LPM_SMC_ACT_SET,
+			PSCI_E_SUCCESS, 0);
+	cpuidle_resume_and_unlock();
+	pr_info("[name:mtk_lpm][P] - validate SET sent (delayed 40s)\n");
+}
+static DECLARE_DELAYED_WORK(lpm_validate_delay, lpm_validate_delay_fn);
+
 static int __init lpm_late_initcall(void)
 {
 	lpm_plat_apmcu_init();
 	lpm_model_suspend_init();
 
-	cpuidle_pause_and_lock();
-	lpm_smc_cpu_pm(VALIDATE_PWR_STATE_CTRL, MT_LPM_SMC_ACT_SET,
-				PSCI_E_SUCCESS, 0);
-	cpuidle_resume_and_unlock();
+	schedule_delayed_work(&lpm_validate_delay, 40 * HZ);
 
 	return 0;
 }
