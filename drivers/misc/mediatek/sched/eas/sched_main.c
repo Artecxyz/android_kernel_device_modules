@@ -381,6 +381,8 @@ static void mtk_post_init_entity_util_avg(void *data, struct sched_entity *se)
 	}
 }
 
+extern bool (*game_migt_should_skip_affinity_task_hook)(void);
+
 static void mtk_set_cpus_allowed_ptr(void *data, struct task_struct *p,
 	struct affinity_context *ctx, bool *skip_user_ptr)
 {
@@ -400,6 +402,11 @@ static void mtk_set_cpus_allowed_ptr(void *data, struct task_struct *p,
 	if (p->user_cpus_ptr &&
 		!(ctx->flags & (SCA_USER | SCA_MIGRATE_ENABLE | SCA_MIGRATE_DISABLE)) &&
 		cpumask_intersects(ctx->new_mask, p->user_cpus_ptr)) {
+		bool (*migt_skip_affinity)(void) =
+			READ_ONCE(game_migt_should_skip_affinity_task_hook);
+
+		if (migt_skip_affinity && migt_skip_affinity())
+			return;
 		*skip_user_ptr = true;
 		ctx->new_mask = kernel_allowed_mask;
 		}
