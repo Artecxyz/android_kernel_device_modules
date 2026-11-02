@@ -28,6 +28,7 @@ void mi_mutex_list_add_hook(struct mutex *lock, struct mutex_waiter *waiter,
 	struct mutex_waiter *other;
 	struct task_struct *task;
 	bool vip, link_vip;
+	bool inserted = false;
 
 	/* Original dereferences this result pointer before all other guards. */
 	if (READ_ONCE(*already_on_list))
@@ -42,6 +43,17 @@ void mi_mutex_list_add_hook(struct mutex *lock, struct mutex_waiter *waiter,
 	if (!mi_vip_task(current) && !mi_link_vip_task(current))
 		return;
 	new = &waiter->list;
+	{
+		struct list_head *cur = READ_ONCE(list->prev);
+
+		while (cur && cur != list) {
+			if (cur == new) {
+				WRITE_ONCE(*already_on_list, true);
+				return;
+			}
+			cur = READ_ONCE(cur->prev);
+		}
+	}
 	cursor = READ_ONCE(list->next);
 	for (;;) {
 		if (cursor == list) {
@@ -53,6 +65,7 @@ void mi_mutex_list_add_hook(struct mutex *lock, struct mutex_waiter *waiter,
 				WRITE_ONCE(new->next, list);
 				WRITE_ONCE(new->prev, prev);
 				WRITE_ONCE(prev->next, new);
+				inserted = true;
 			}
 			break;
 		}
@@ -77,13 +90,14 @@ void mi_mutex_list_add_hook(struct mutex *lock, struct mutex_waiter *waiter,
 				WRITE_ONCE(new->next, next);
 				WRITE_ONCE(new->prev, prev);
 				WRITE_ONCE(prev->next, new);
+				inserted = true;
 			}
 			break;
 		}
 		cursor = next;
 	}
-	/* This is set even when corruption reporting prevented the insertion. */
-	WRITE_ONCE(*already_on_list, true);
+	if (inserted)
+		WRITE_ONCE(*already_on_list, true);
 }
 
 void mi_mutex_wait_start_hook(void *unused, struct mutex *lock)
