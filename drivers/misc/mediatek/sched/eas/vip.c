@@ -1144,7 +1144,7 @@ void vip_cfs_tick(struct rq *rq)
 	struct vip_task_struct *vts;
 	struct rq_flags rf;
 
-	vts = &(mtk_task_of(rq->curr))->vip_task;
+	vts = &(mtk_task_of(rq->donor))->vip_task;
 
 	if (unlikely(!vip_enable))
 		return;
@@ -1156,7 +1156,7 @@ void vip_cfs_tick(struct rq *rq)
 
 	if (vts->vip_list.next && !link_with_others(&vts->vip_list))
 		goto out;
-	account_vip_runtime(rq, rq->curr);
+	account_vip_runtime(rq, rq->donor);
 	/*
 	 * If the current is not VIP means, we have to re-schedule to
 	 * see if we can run any other task including VIP tasks.
