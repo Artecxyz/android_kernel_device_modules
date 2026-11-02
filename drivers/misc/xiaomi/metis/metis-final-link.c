@@ -526,10 +526,6 @@ void do_rwsem_list_insert(struct metis618_rwsem_waiter *waiter,
 
 	if (priority == 5)
 		return;
-	if (!list_empty(&waiter->list)) {
-		*already_on_list = true;
-		return;
-	}
 	while (cursor != &sem->wait_list) {
 		if (!cursor)
 			return;
