@@ -1479,8 +1479,11 @@ static void ufs_mtk_init_mcq_irq(struct ufs_hba *hba)
 	struct platform_device *pdev;
 	int i;
 	int irq;
+	u32 mcqcap;
 
-	host->mcq_nr_intr = UFSHCD_MAX_Q_NR;
+	mcqcap = ufshcd_readl(hba, REG_MCQCAP);
+	host->mcq_nr_intr = min_t(u32, UFSHCD_MAX_Q_NR,
+				  (u32)FIELD_GET(GENMASK(7, 0), mcqcap) + 1);
 	pdev = container_of(hba->dev, struct platform_device, dev);
 
 	/* invalidate irq info */
@@ -1550,9 +1553,6 @@ static int ufs_mtk_cpu_online_notify(unsigned int cpu, struct hlist_node *node)
 	if (hba->mcq_enabled && cpu != 0) {
 		ufs_mtk_mcq_set_irq_affinity(hba, cpu);
 
-		/* Migrate irq of cpu0 to cpu3 */
-		if (cpu == 3)
-			ufs_mtk_mcq_set_irq_affinity(hba, 0);
 	}
 #endif
 
@@ -1654,10 +1654,6 @@ static int ufs_mtk_init(struct ufs_hba *hba)
 	/* Initialize host capability */
 	ufs_mtk_init_host_caps(hba);
 
-#ifdef CONFIG_UFS_MEDIATEK_MCQ
-	ufs_mtk_init_mcq_irq(hba);
-#endif
-
 	err = ufs_mtk_bind_mphy(hba);
 	if (err)
 		goto out_variant_clear;
@@ -1729,6 +1725,10 @@ static int ufs_mtk_init(struct ufs_hba *hba)
 	ufs_mtk_setup_clocks(hba, true, POST_CHANGE);
 
 	ufs_mtk_get_hw_ip_version(hba);
+
+#ifdef CONFIG_UFS_MEDIATEK_MCQ
+	ufs_mtk_init_mcq_irq(hba);
+#endif
 
 #if IS_ENABLED(CONFIG_MTK_UFS_DEBUG_BUILD)
 	ufs_mtk_check_bus_init(host->ip_ver);
@@ -3156,6 +3156,9 @@ static int ufs_mtk_config_mcq_irq(struct ufs_hba *hba)
 	struct ufs_mtk_host *host = ufshcd_get_variant(hba);
 	u32 irq, i;
 	int ret;
+
+	if (host->mcq_nr_intr > hba->nr_hw_queues)
+		host->mcq_nr_intr = hba->nr_hw_queues;
 
 	for (i = 0; i < host->mcq_nr_intr; i++) {
 		irq = host->mcq_intr_info[i].irq;

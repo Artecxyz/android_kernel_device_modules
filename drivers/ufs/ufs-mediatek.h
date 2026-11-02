@@ -26,7 +26,7 @@
 /*
  * MCQ define and struct
  */
-#define UFSHCD_MAX_Q_NR 8
+#define UFSHCD_MAX_Q_NR 16
 #define MTK_MCQ_INVALID_IRQ	0xFFFF
 
 #define UFSHCD_ENABLE_MTK_MCQ_INTRS	\
