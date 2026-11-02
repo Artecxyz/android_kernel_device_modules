@@ -92,6 +92,7 @@ static u32 bkrs_reg_pa;
 static u32 mm_pwr_ver;
 static bool mminfra_ao_base;
 static bool vcp_gipc;
+static bool vcp_sleep_prepared;
 static bool no_sleep_pd_cb;
 static bool skip_apsrc;
 static bool has_infra_hfrp;
@@ -1591,6 +1592,7 @@ static int mminfra_pm_prepare(struct device *dev)
 	if (mm_pwr_ver <= mm_pwr_v2) {
 		if (vcp_gipc) {
 			mtk_clk_mminfra_hwv_power_ctrl_optional(true, CLK_MMINFRA_PWR_VOTE_BIT_MMINFRA);
+			WRITE_ONCE(vcp_sleep_prepared, true);
 			writel(MM_SYS_SUSPEND, dbg->vcp_gipc_in_set);
 			pr_notice("VCP_GIPC_IN_SET = 0x%x\n", readl(dbg->vcp_gipc_in_set));
 			mtk_clk_mminfra_hwv_power_ctrl_optional(false, CLK_MMINFRA_PWR_VOTE_BIT_MMINFRA);
@@ -1610,6 +1612,7 @@ static void mminfra_pm_complete(struct device *dev)
 				readl(dbg->vlp_base+0x91c));
 			pr_notice("mminfra dummy2 = 0x%x\n", readl(dbg->mminfra_base+0x408));
 			writel(MM_SYS_RESUME, dbg->vcp_gipc_in_set);
+			WRITE_ONCE(vcp_sleep_prepared, false);
 			pr_notice("VCP_GIPC_IN_SET = 0x%x\n", readl(dbg->vcp_gipc_in_set));
 			mtk_clk_mminfra_hwv_power_ctrl_optional(false,
 				CLK_MMINFRA_PWR_VOTE_BIT_MMINFRA);
@@ -1631,11 +1634,12 @@ static int mminfra_pm_suspend_noirq(struct device *dev)
 
 static int mminfra_pm_resume_noirq(struct device *dev)
 {
-	pr_notice("mminfra resume noirq\n");
+	pr_debug("mminfra resume noirq\n");
 	if (mm_pwr_ver <= mm_pwr_v2) {
-		if (vcp_gipc) {
+		if (vcp_gipc && READ_ONCE(vcp_sleep_prepared)) {
 			writel(MM_SYS_RESUME, dbg->vcp_gipc_in_set);
-			pr_notice("VCP_GIPC_IN_SET = 0x%x\n", readl(dbg->vcp_gipc_in_set));
+			WRITE_ONCE(vcp_sleep_prepared, false);
+			pr_debug("VCP_GIPC_IN_SET = 0x%x\n", readl(dbg->vcp_gipc_in_set));
 		}
 	}
 	return 0;
@@ -1651,6 +1655,12 @@ void mtk_mminfra_vcp_wake_request(void)
 	}
 }
 EXPORT_SYMBOL_GPL(mtk_mminfra_vcp_wake_request);
+
+bool mtk_mminfra_vcp_sleep_prepared(void)
+{
+	return READ_ONCE(vcp_sleep_prepared);
+}
+EXPORT_SYMBOL_GPL(mtk_mminfra_vcp_sleep_prepared);
 
 static const struct dev_pm_ops mminfra_debug_pm_ops = {
 	.prepare = mminfra_pm_prepare,

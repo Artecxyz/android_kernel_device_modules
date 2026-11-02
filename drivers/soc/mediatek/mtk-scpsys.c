@@ -24,6 +24,7 @@
 #include "scpsys.h"
 #include "mtk-scpsys.h"
 #include "clkchk.h"
+#include "../../misc/mediatek/mminfra/mtk-mminfra-debug.h"
 
 #include <dt-bindings/power/mt2701-power.h>
 #include <dt-bindings/power/mt2712-power.h>
@@ -42,6 +43,7 @@
 #define MTK_POLL_DELAY_US		10
 #define MTK_POLL_300MS_TIMEOUT		(300 * USEC_PER_MSEC)
 #define MTK_POLL_1S_TIMEOUT		USEC_PER_SEC
+#define MTK_POLL_VCP_WAKE_TIMEOUT	(50 * USEC_PER_MSEC)
 #define MTK_POLL_IRQ_DELAY_US		3
 #define MTK_POLL_IRQ_TIMEOUT		USEC_PER_SEC
 #define MTK_POLL_HWV_PREPARE_CNT	2500
@@ -143,7 +145,29 @@ static const struct scpsys_plat_ops *scpsys_ops;
 static void turn_onoff_infra(enum infra_onoff_enum on);
 static bool mtk_check_vcp_is_ready(struct scp_domain *scpd);
 
-void mtk_mminfra_vcp_wake_request(void);
+static int scpsys_wait_vcp_ready(struct scp_domain *scpd, const char *name)
+{
+	int ret, tmp;
+
+	ret = readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd, tmp,
+					tmp > 0, MTK_POLL_DELAY_US,
+					MTK_POLL_1S_TIMEOUT);
+	if (!ret)
+		return 0;
+
+	if (mtk_mminfra_vcp_sleep_prepared()) {
+		pr_warn_ratelimited("[scpsys] %s: vcp asleep in suspend window, skip wait\n",
+				    name);
+		return 0;
+	}
+
+	mtk_mminfra_vcp_wake_request();
+
+	return readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd, tmp,
+					  tmp > 0, MTK_POLL_DELAY_US,
+					  MTK_POLL_VCP_WAKE_TIMEOUT);
+}
+
 static DEFINE_SPINLOCK(hwv_infra_lock);
 #define hwccf_lock(flags)   spin_lock_irqsave(&hwv_infra_lock, flags)
 #define hwccf_unlock(flags) spin_unlock_irqrestore(&hwv_infra_lock, flags)
@@ -628,15 +652,9 @@ static int scpsys_power_on(struct generic_pm_domain *genpd)
 
 	/* wait until vcp is ready, for HFRP base MTCMOS */
 	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_WAIT_VCP)) {
-		ret = readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd, tmp, tmp > 0,
-				MTK_POLL_DELAY_US, MTK_POLL_1S_TIMEOUT);
-		if (ret < 0) {
-			mtk_mminfra_vcp_wake_request();
-			ret = readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd, tmp, tmp > 0,
-					MTK_POLL_DELAY_US, MTK_POLL_1S_TIMEOUT);
-			if (ret < 0)
-				goto err_vcp_ready;
-		}
+		ret = scpsys_wait_vcp_ready(scpd, genpd->name);
+		if (ret < 0)
+			goto err_vcp_ready;
 	}
 
 	dev_dbg(scp->dev, "[scpsys] %s: vcp-ok\n", genpd->name);
@@ -825,15 +843,9 @@ static int scpsys_power_off(struct generic_pm_domain *genpd)
 
 	/* wait until vcp is ready, for HFRP base MTCMOS */
 	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_WAIT_VCP)) {
-		ret = readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd, tmp, tmp > 0,
-				MTK_POLL_DELAY_US, MTK_POLL_1S_TIMEOUT);
-		if (ret < 0) {
-			mtk_mminfra_vcp_wake_request();
-			ret = readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd, tmp, tmp > 0,
-					MTK_POLL_DELAY_US, MTK_POLL_1S_TIMEOUT);
-			if (ret < 0)
-				goto err_vcp_ready;
-		}
+		ret = scpsys_wait_vcp_ready(scpd, genpd->name);
+		if (ret < 0)
+			goto err_vcp_ready;
 	}
 
 	ret = scpsys_clk_enable(scpd->lp_clk, MAX_CLKS);
@@ -1238,15 +1250,9 @@ static int scpsys_hwv_power_on(struct generic_pm_domain *genpd)
 
 	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_WAIT_VCP)) {
 		/* wait until vcp is ready, check 0x1c00091c[1] = 1 */
-		ret = readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd,
-				tmp, tmp > 0, MTK_POLL_DELAY_US, MTK_POLL_1S_TIMEOUT);
-		if (ret < 0) {
-			mtk_mminfra_vcp_wake_request();
-			ret = readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd, tmp, tmp > 0,
-					MTK_POLL_DELAY_US, MTK_POLL_1S_TIMEOUT);
-			if (ret < 0)
-				goto err_vcp_ready;
-		}
+		ret = scpsys_wait_vcp_ready(scpd, genpd->name);
+		if (ret < 0)
+			goto err_vcp_ready;
 	}
 
 	dev_dbg(scp->dev, "[scpsys] %s: hwv vcp-ok\n", genpd->name);
@@ -1352,15 +1358,9 @@ static int scpsys_hwv_power_off(struct generic_pm_domain *genpd)
 
 	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_WAIT_VCP)) {
 		/* wait until vcp is ready, check 0x1c00091c[1] = 1 */
-		ret = readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd,
-				tmp, tmp > 0, MTK_POLL_DELAY_US, MTK_POLL_1S_TIMEOUT);
-		if (ret < 0) {
-			mtk_mminfra_vcp_wake_request();
-			ret = readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd, tmp, tmp > 0,
-					MTK_POLL_DELAY_US, MTK_POLL_1S_TIMEOUT);
-			if (ret < 0)
-				goto err_vcp_ready;
-		}
+		ret = scpsys_wait_vcp_ready(scpd, genpd->name);
+		if (ret < 0)
+			goto err_vcp_ready;
 	}
 
 	ret = scpsys_clk_enable(scpd->lp_clk, MAX_CLKS);
@@ -1568,15 +1568,9 @@ int __mminfra_hwv_power_ctrl(struct scp_domain *scpd, struct regmap *regmap,
 
 	/* wait until vcp is ready, check 0x1c00091c[1] = 1 */
 	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_WAIT_VCP)) {
-		ret = readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd, tmp, tmp > 0,
-				MTK_POLL_DELAY_US, MTK_POLL_1S_TIMEOUT);
-		if (ret < 0) {
-			mtk_mminfra_vcp_wake_request();
-			ret = readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd, tmp, tmp > 0,
-					MTK_POLL_DELAY_US, MTK_POLL_1S_TIMEOUT);
-			if (ret < 0)
-				goto err_vcp_ready;
-		}
+		ret = scpsys_wait_vcp_ready(scpd, name);
+		if (ret < 0)
+			goto err_vcp_ready;
 	}
 
 	val = BIT(scpd->data->hwv_shift);
