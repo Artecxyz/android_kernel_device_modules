@@ -281,6 +281,8 @@ static void binder_wait_hook(void *unused, bool do_proc_work,
 
 	(void)unused;
 	(void)do_proc_work;
+	if (!rcu_access_pointer(millet_binder_hooks))
+		return;
 	transaction = thread->transaction_stack;
 	if (!transaction)
 		return;
