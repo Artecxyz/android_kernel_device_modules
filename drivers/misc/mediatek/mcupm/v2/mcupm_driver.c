@@ -599,7 +599,7 @@ static int mcupm_device_probe(struct platform_device *pdev)
 	ret = mtk_ipi_init(pdev);
 	if (ret) {
 		pr_info("[MCUPM] ipi interface init fail, ret %d\n", ret);
-		return 0;
+		return ret;
 	}
 
 	pr_info("MCUPM is ready to service IPI\n");
@@ -607,13 +607,13 @@ static int mcupm_device_probe(struct platform_device *pdev)
 	ret = mcupm_plt_module_init();
 	if (ret) {
 		pr_info("[MCUPM] plt module init fail, ret %d\n", ret);
-		return 0;
+		return ret;
 	}
 
 	ret = mcupm_timesync_init();
 	if (ret) {
 		pr_info("MCUPM timesync init fail\n");
-		return 0;
+		return ret;
 	}
 #if CPUQOS_IPI
 	mcupm_plat_init();
