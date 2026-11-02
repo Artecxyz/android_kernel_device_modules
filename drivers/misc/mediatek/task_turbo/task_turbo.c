@@ -1154,11 +1154,15 @@ void tt_hook_select_task_rq_fair(struct task_struct *p,
 							int prev_cpu, int sd_flag,
 							int wake_flags, int *target_cpu)
 {
+	int cpu;
+
 	/* skip if p is vip */
 	if (get_vip_task_prio(p) != NOT_VIP)
 		return;
 
-	*target_cpu = select_turbo_cpu(p);
+	cpu = select_turbo_cpu(p);
+	if (cpu >= 0)
+		*target_cpu = cpu;
 }
 
 static inline struct task_struct *tt_rwsem_owner(struct rw_semaphore *sem)
