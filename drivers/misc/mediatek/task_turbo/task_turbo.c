@@ -308,7 +308,8 @@ EXPORT_SYMBOL(disable_tt_vip_hook);
  */
 static int enable_tt_vip(const char *buf, const struct kernel_param *kp)
 {
-	int retval = 0, val = 0;
+	int retval = 0, val = 0, i;
+	pid_t turbo_pid_snap[TURBO_PID_COUNT] = {0};
 
 	retval = kstrtouint(buf, 0, &val);
 
@@ -320,8 +321,19 @@ static int enable_tt_vip(const char *buf, const struct kernel_param *kp)
 
 	tt_vip_enable = !!val;
 
-	if (!tt_vip_enable && disable_tt_vip_hook)
-		disable_tt_vip_hook(enforced_qualified_mask);
+	if (!tt_vip_enable) {
+		spin_lock(&TURBO_SPIN_LOCK);
+		for (i = 0; i < TURBO_PID_COUNT; i++)
+			turbo_pid_snap[i] = turbo_pid[i];
+		spin_unlock(&TURBO_SPIN_LOCK);
+		for (i = 0; i < TURBO_PID_COUNT; i++) {
+			if (turbo_pid_snap[i])
+				unset_task_vvip(turbo_pid_snap[i]);
+		}
+
+		if (disable_tt_vip_hook)
+			disable_tt_vip_hook(enforced_qualified_mask);
+	}
 
 	return retval;
 }
@@ -1807,6 +1819,7 @@ static int set_task_turbo_feats(const char *buf,
 {
 	int ret, i;
 	unsigned int val;
+	pid_t stale_pid[TURBO_PID_COUNT] = {0};
 
 	ret = kstrtouint(buf, 0, &val);
 	if (ret)
@@ -1820,16 +1833,18 @@ static int set_task_turbo_feats(const char *buf,
 		ret = -EINVAL;
 
 	/* if disable turbo, remove all turbo tasks */
-	/* spin_lock(&TURBO_SPIN_LOCK); */
 	if (val == 0) {
 		for (i = 0; i < TURBO_PID_COUNT; i++) {
-			if (turbo_pid[i]) {
-				unset_turbo_task(turbo_pid[i]);
-				turbo_pid[i] = 0;
-			}
+			stale_pid[i] = turbo_pid[i];
+			turbo_pid[i] = 0;
 		}
 	}
 	spin_unlock(&TURBO_SPIN_LOCK);
+
+	for (i = 0; i < TURBO_PID_COUNT; i++) {
+		if (stale_pid[i])
+			unset_turbo_task(stale_pid[i]);
+	}
 
 	if (!ret) {
 		pr_info("%s: task_turbo_feats is change to %d successfully",
