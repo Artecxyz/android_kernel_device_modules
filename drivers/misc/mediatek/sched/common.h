@@ -22,7 +22,7 @@ static inline bool mtk_task_on_rq_active(const struct task_struct *p)
 static inline bool mtk_task_migratable(const struct task_struct *p)
 {
 	if (READ_ONCE(p->blocked_on.lock)) {
-		pr_info_ratelimited("mtkmig: refuse blocked-on %s[%d]\n",
+		pr_debug_ratelimited("mtkmig: refuse blocked-on %s[%d]\n",
 				    p->comm, p->pid);
 		return false;
 	}
