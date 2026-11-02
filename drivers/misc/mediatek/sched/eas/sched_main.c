@@ -160,6 +160,43 @@ static void sched_select_task_rq_fair_hook(void *ignore, struct task_struct *p,
 	*target_cpu = new_cpu;
 }
 
+extern void tt_hook_select_task_rq_fair(struct task_struct *p, int prev_cpu,
+		int sd_flag, int wake_flags, int *target_cpu);
+extern void metis_bridge_select_task_rq_fair(struct task_struct *p, int prev_cpu,
+		int sd_flag, int wake_flags, int *new_cpu);
+extern void metis_bridge_select_task_rq_rt(struct task_struct *p, int prev_cpu,
+		int sd_flag, int wake_flags, int *new_cpu);
+extern void metis_bridge_can_migrate_task(struct task_struct *p, int dst_cpu,
+		int *can_migrate);
+extern void qi_select_task_rq_rt(struct task_struct *p, int prev_cpu, int sd_flag,
+		int wake_flags, int *new_cpu);
+extern void hook_rvh_can_migrate_task(void *data, struct task_struct *p,
+		int dst_cpu, int *can_migrate);
+
+static void mtk_eas_select_task_rq_fair(void *ignore, struct task_struct *p,
+		int prev_cpu, int sd_flag, int wake_flags, int *target_cpu)
+{
+	sched_select_task_rq_fair_hook(ignore, p, prev_cpu, sd_flag, wake_flags, target_cpu);
+	metis_bridge_select_task_rq_fair(p, prev_cpu, sd_flag, wake_flags, target_cpu);
+	tt_hook_select_task_rq_fair(p, prev_cpu, sd_flag, wake_flags, target_cpu);
+}
+
+static void mtk_eas_select_task_rq_rt(void *ignore, struct task_struct *p,
+		int prev_cpu, int sd_flag, int wake_flags, int *new_cpu)
+{
+	mtk_select_task_rq_rt(ignore, p, prev_cpu, sd_flag, wake_flags, new_cpu);
+	qi_select_task_rq_rt(p, prev_cpu, sd_flag, wake_flags, new_cpu);
+	metis_bridge_select_task_rq_rt(p, prev_cpu, sd_flag, wake_flags, new_cpu);
+}
+
+static void mtk_eas_can_migrate_task(void *ignore, struct task_struct *p,
+		int dst_cpu, int *can_migrate)
+{
+	hook_rvh_can_migrate_task(ignore, p, dst_cpu, can_migrate);
+	mtk_can_migrate_task(ignore, p, dst_cpu, can_migrate);
+	metis_bridge_can_migrate_task(p, dst_cpu, can_migrate);
+}
+
 static void sched_rq_load_hook(void *data, struct cfs_rq *rq)
 {
 	if (trace_sched_rq_load_enabled())
@@ -398,7 +435,7 @@ static void mtk_sched_trace_init(void)
 		pr_info("register sched_rq_load_hook failed!\n");
 
 	ret = register_trace_android_rvh_select_task_rq_fair(
-			sched_select_task_rq_fair_hook, NULL);
+			mtk_eas_select_task_rq_fair, NULL);
 	if (ret)
 		pr_info("register sched_select_task_rq_fair_hook failed!\n");
 }
@@ -1125,7 +1162,7 @@ static int __init mtk_scheduler_init(void)
 		pr_info("init_sram_info failed, ret=%d (thermal-info SRAM unmapped, continue)\n", ret);
 
 	ret = register_trace_android_rvh_can_migrate_task(
-			mtk_can_migrate_task, NULL);
+			mtk_eas_can_migrate_task, NULL);
 	if (ret)
 		pr_info("register android_rvh_can_migrate_task failed\n");
 
@@ -1190,7 +1227,7 @@ static int __init mtk_scheduler_init(void)
 	if (ret)
 		pr_info("register android_rvh_after_enqueue_task failed, returned %d\n", ret);
 
-	ret = register_trace_android_rvh_select_task_rq_rt(mtk_select_task_rq_rt, NULL);
+	ret = register_trace_android_rvh_select_task_rq_rt(mtk_eas_select_task_rq_rt, NULL);
 	if (ret)
 		pr_info("register mtk_select_task_rq_rt hooks failed, returned %d\n", ret);
 

@@ -648,7 +648,6 @@ void sched_pause_init(void)
 				hook_rvh_rto_next_cpu, NULL);
 	register_trace_android_rvh_get_nohz_timer_target(
 				hook_rvh_get_nohz_timer_target,	NULL);
-	register_trace_android_rvh_can_migrate_task(hook_rvh_can_migrate_task, NULL);
 	register_trace_android_rvh_find_busiest_queue(hook_rvh_find_busiest_queue, NULL);
 	register_trace_android_rvh_find_new_ilb(hook_rvh_find_new_ilb, NULL);
 }

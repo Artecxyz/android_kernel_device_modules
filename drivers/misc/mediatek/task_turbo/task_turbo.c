@@ -1150,7 +1150,7 @@ static void probe_android_vh_binder_restore_priority(void *ignore,
 		binder_stop_vip_inherit(cur);
 }
 
-static void probe_android_rvh_select_task_rq_fair(void *ignore, struct task_struct *p,
+void tt_hook_select_task_rq_fair(struct task_struct *p,
 							int prev_cpu, int sd_flag,
 							int wake_flags, int *target_cpu)
 {
@@ -2338,13 +2338,6 @@ static int __init init_task_turbo(void)
 
 	ret = register_trace_android_vh_rwsem_write_wait_start(
 			probe_android_vh_rwsem_wait_start, NULL);
-	if (ret) {
-		ret_erri_line = __LINE__;
-		goto failed;
-	}
-
-	ret = register_trace_android_rvh_select_task_rq_fair(
-			probe_android_rvh_select_task_rq_fair, NULL);
 	if (ret) {
 		ret_erri_line = __LINE__;
 		goto failed;
