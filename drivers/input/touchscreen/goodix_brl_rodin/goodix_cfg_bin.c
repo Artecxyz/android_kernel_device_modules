@@ -15,6 +15,7 @@
   *
   */
 #include "goodix_ts_core.h"
+#include <linux/rodin_vendor_fw.h>
 
 #define TS_BIN_VERSION_START_INDEX		5
 #define TS_BIN_VERSION_LEN				4
@@ -103,24 +104,30 @@ struct goodix_cfg_bin {
 static int goodix_read_cfg_bin(struct device *dev, const char *cfg_name,
 			struct goodix_cfg_bin *cfg_bin)
 {
-#define GOODIX_FW_REQ_RETRY     30
-#define GOODIX_FW_REQ_RETRY_MS  2000
+#define GOODIX_FW_FALLBACK_RETRY	3
+#define GOODIX_FW_FALLBACK_RETRY_MS	200
 
 	const struct firmware *firmware = NULL;
 	int ret;
-	int retry = GOODIX_FW_REQ_RETRY;
+	int try_cnt;
+	bool gate_open;
 
 	ts_info("cfg_bin_name:%s", cfg_name);
 
-	while (retry--) {
+	gate_open = (rodin_vendor_fw_wait() == 0);
+	try_cnt = gate_open ? GOODIX_FW_FALLBACK_RETRY : 1;
+
+	while (try_cnt--) {
 		ret = request_firmware(&firmware, cfg_name, dev);
 		if (!ret)
 			break;
-		ts_info("get cfg bin retry:[%d]", GOODIX_FW_REQ_RETRY - retry);
-		msleep(GOODIX_FW_REQ_RETRY_MS);
+		ts_info("get cfg bin retry:[%d]",
+			GOODIX_FW_FALLBACK_RETRY - try_cnt);
+		msleep(GOODIX_FW_FALLBACK_RETRY_MS);
 	}
-	if (retry < 0) {
-		ts_err("failed get cfg bin[%s] error:%d", cfg_name, ret);
+	if (ret) {
+		ts_err("failed get cfg bin[%s] error:%d (fw gate %s)",
+		       cfg_name, ret, gate_open ? "open" : "gave up");
 		return ret;
 	}
 
