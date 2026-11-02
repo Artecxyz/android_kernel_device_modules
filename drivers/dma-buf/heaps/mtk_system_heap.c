@@ -87,6 +87,7 @@ struct system_heap_buffer {
 
 /* numeric truth lives in mtk_page_pool.h next to the shared externs */
 
+#define RESERVE_REFILL_BULK	32
 static int g_reserve_config[2][5] = {
 	/* { lowmark[order8], lowmark[order4], lowmark[order0], timeout_sec, slow_alloc_us } */
 	{ 15, 3200, 150, 100, 1000 },	/* totalram <= 8G */
@@ -286,7 +287,7 @@ static struct page *mtk_extend_sys_heap_alloc_largest_available(
 		unsigned int order = orders[i];
 		bool rsv_empty;
 		int slo, shi, rlo, rhi;
-		u64 t1;
+		u64 t1 = 0;
 
 		if (order > max_order)
 			continue;
@@ -372,13 +373,19 @@ static struct page *mtk_extend_sys_heap_alloc_largest_available(
 		}
 
 		if (!page) {
-			t1 = ktime_get();
+			u64 now = 0;
+
+			if (hit)
+				t1 = ktime_get();
 			page = alloc_pages(pool->gfp_mask, pool->order);
-			if (hit && div_u64(ktime_get() - t1, NSEC_PER_USEC) >
+			if (hit)
+				now = ktime_get();
+			if (hit && div_u64(now - t1, NSEC_PER_USEC) >
 				   (u64)reserve_extend_info.slow_alloc_us) {
 				reserve_extend_info.last_use_ms =
-					div_u64(ktime_get(), NSEC_PER_MSEC);
-				reserve_extend_info.stat_slow_alloc++;
+					div_u64(now, NSEC_PER_MSEC);
+				if (reserve_extend_info.debug_mask)
+					reserve_extend_info.stat_slow_alloc++;
 				if (reserve_extend_info.debug_mask & BIT(2)) {
 					reserve_pool_counts(pool, &slo, &shi);
 					reserve_pool_counts(rsv_pool, &rlo, &rhi);
@@ -398,7 +405,7 @@ static struct page *mtk_extend_sys_heap_alloc_largest_available(
 				       leader->comm, current->comm, current->pid,
 				       order, slo, shi, rlo, rhi, hit);
 			}
-			if (order == 0) {
+			if (order == 0 && reserve_extend_info.debug_mask) {
 				if (hit)
 					reserve_extend_info.stat_hit_alloc++;
 				else
@@ -425,6 +432,56 @@ static struct page *mtk_extend_sys_heap_alloc_largest_available(
 	return NULL;
 }
 
+static void reserve_pool_refill_pool(struct mtk_dmabuf_page_pool *pool)
+{
+	int lowmark = reserve_extend_info.lowmark[reserve_slot_of_order(pool->order)];
+	gfp_t gfp = (pool->gfp_mask & ~__GFP_NORETRY) | __GFP_RECLAIM;
+	bool session_start = true;
+	int total;
+
+	if (pool->order != 0 || !reserve_extend_info.enabled)
+		return;
+
+	total = reserve_pool_total_chunks(pool);
+	if (total >= lowmark)
+		return;
+
+	do {
+		struct page *pages[RESERVE_REFILL_BULK];
+		int slot = reserve_slot_of_order(pool->order);
+		int need, nr;
+		unsigned long got, k;
+
+		total = reserve_pool_total_chunks(pool);
+		if (total >= lowmark)
+			break;
+		if (ktime_get() - pool->refill_time <
+		    RESERVE_REFILL_INTERVAL_NS)
+			break;
+		if (session_start) {
+			reserve_extend_info.refill_count[slot]++;
+			reserve_extend_info.refill_last[slot] = 0;
+			session_start = false;
+		}
+		if (!reserve_pool_watermark_ok(pool, pool->gfp_mask)) {
+			pool->refill_time = ktime_get();
+			break;
+		}
+
+		need = lowmark - total;
+		nr = min(need, RESERVE_REFILL_BULK);
+		memset(pages, 0, sizeof(pages));
+		got = alloc_pages_bulk(gfp, nr, pages);
+		if (!got)
+			break;
+		for (k = 0; k < got; k++) {
+			reserve_extend_info.refill_last[slot]++;
+			reserve_extend_info.refill_ok[slot]++;
+			mtk_dmabuf_page_pool_add(pool, pages[k]);
+		}
+	} while (reserve_extend_info.enabled);
+}
+
 static int reserve_pool_refill_kthread(void *data)
 {
 	struct mtk_dmabuf_page_pool **pools = data;
@@ -432,45 +489,11 @@ static int reserve_pool_refill_kthread(void *data)
 
 	while (i < NUM_ORDERS) {
 		struct mtk_dmabuf_page_pool *pool = pools[i];
-		int lowmark, total;
 
 		if (WARN_ON_ONCE(!pool))
 			goto next_pool;
 
-		lowmark = reserve_extend_info.lowmark[reserve_slot_of_order(pool->order)];
-		total = reserve_pool_total_chunks(pool);
-
-		if (total < lowmark && pool->order == 0 && reserve_extend_info.enabled) {
-			gfp_t gfp = (pool->gfp_mask & ~__GFP_NORETRY) | __GFP_RECLAIM;
-			bool session_start = true;
-
-			do {
-				struct page *page;
-				int slot = reserve_slot_of_order(pool->order);
-
-				total = reserve_pool_total_chunks(pool);
-				if (total >= lowmark)
-					break;
-				if (ktime_get() - pool->refill_time <
-				    RESERVE_REFILL_INTERVAL_NS)
-					break;
-				if (session_start) {
-					reserve_extend_info.refill_count[slot]++;
-					reserve_extend_info.refill_last[slot] = 0;
-					session_start = false;
-				}
-				if (!reserve_pool_watermark_ok(pool, pool->gfp_mask)) {
-					pool->refill_time = ktime_get();
-					break;
-				}
-				page = alloc_pages(gfp, pool->order);
-				if (!page)
-					break;
-				reserve_extend_info.refill_last[slot]++;
-				reserve_extend_info.refill_ok[slot]++;
-				mtk_dmabuf_page_pool_add(pool, page);
-			} while (reserve_extend_info.enabled);
-		}
+		reserve_pool_refill_pool(pool);
 
 		if (reserve_extend_info.debug_mask & BIT(1)) {
 			int lo, hi;
@@ -853,6 +876,10 @@ static void mtk_sys_heap_reserve_pool_init(struct mtk_dmabuf_page_pool **page_po
 
 	reserve_extend_info.enabled = 1;
 	reserve_pool_enable = 1;
+
+	for (i = 0; i < NUM_ORDERS; i++)
+		if (system_reserve_pools[i])
+			reserve_pool_refill_pool(system_reserve_pools[i]);
 
 	reserve_refill_task = kthread_create_on_node(reserve_pool_refill_kthread,
 						     system_reserve_pools,
