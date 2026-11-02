@@ -9,6 +9,7 @@
 #include <linux/i2c.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/workqueue.h>
 #include <linux/mutex.h>
 #include <linux/of_platform.h>
 #include <linux/pinctrl/consumer.h>
@@ -686,7 +687,30 @@ static struct i2c_driver ps5170_driver = {
 	.remove	= ps5170_remove,
 	.id_table = ps5170_table,
 };
-vseq_module_i2c_driver(ps5170_driver);
+static void ps5170_async_register_workfn(struct work_struct *work)
+{
+	int ret = i2c_add_driver(&ps5170_driver);
+
+	if (ret)
+		pr_err("%s: async i2c_add_driver failed, ret=%d\n",
+		       __func__, ret);
+}
+static DECLARE_WORK(ps5170_async_register_work, ps5170_async_register_workfn);
+
+static int __init ps5170_async_init(void)
+{
+	schedule_work(&ps5170_async_register_work);
+	return 0;
+}
+
+vseq_module_init(ps5170_async_init);
+
+static void __exit ps5170_i2c_exit(void)
+{
+	i2c_del_driver(&ps5170_driver);
+}
+
+module_exit(ps5170_i2c_exit);
 
 MODULE_DESCRIPTION("ps5170 Type-C Redriver");
 MODULE_LICENSE("GPL v2");

@@ -5,6 +5,7 @@
 #include <linux/vseq.h>
 #include <linux/i2c.h>
 #include <linux/module.h>
+#include <linux/workqueue.h>
 #include <linux/regulator/consumer.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/pm_runtime.h>
@@ -880,7 +881,30 @@ static struct i2c_driver main4_vcm_i2c_driver = {
 	.id_table = main4_vcm_id_table,
 };
 
-vseq_module_i2c_driver(main4_vcm_i2c_driver);
+static void main4_vcm_async_register_workfn(struct work_struct *work)
+{
+	int ret = i2c_add_driver(&main4_vcm_i2c_driver);
+
+	if (ret)
+		pr_err("%s: async i2c_add_driver failed, ret=%d\n",
+		       __func__, ret);
+}
+static DECLARE_WORK(main4_vcm_async_register_work, main4_vcm_async_register_workfn);
+
+static int __init main4_vcm_async_init(void)
+{
+	schedule_work(&main4_vcm_async_register_work);
+	return 0;
+}
+
+vseq_module_init(main4_vcm_async_init);
+
+static void __exit main4_vcm_i2c_exit(void)
+{
+	i2c_del_driver(&main4_vcm_i2c_driver);
+}
+
+module_exit(main4_vcm_i2c_exit);
 
 MODULE_AUTHOR("Po-Hao Huang <Po-Hao.Huang@mediatek.com>");
 MODULE_DESCRIPTION("MAIN4_VCM VCM driver");

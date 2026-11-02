@@ -5,6 +5,7 @@
 #include <linux/vseq.h>
 #include <linux/i2c.h>
 #include <linux/module.h>
+#include <linux/workqueue.h>
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/pinctrl/consumer.h>
@@ -1213,7 +1214,30 @@ static struct i2c_driver dw9781c_i2c_driver = {
 	.id_table = dw9781c_id_table,
 };
 
-vseq_module_i2c_driver(dw9781c_i2c_driver);
+static void dw9781c_async_register_workfn(struct work_struct *work)
+{
+	int ret = i2c_add_driver(&dw9781c_i2c_driver);
+
+	if (ret)
+		pr_err("%s: async i2c_add_driver failed, ret=%d\n",
+		       __func__, ret);
+}
+static DECLARE_WORK(dw9781c_async_register_work, dw9781c_async_register_workfn);
+
+static int __init dw9781c_async_init(void)
+{
+	schedule_work(&dw9781c_async_register_work);
+	return 0;
+}
+
+vseq_module_init(dw9781c_async_init);
+
+static void __exit dw9781c_i2c_exit(void)
+{
+	i2c_del_driver(&dw9781c_i2c_driver);
+}
+
+module_exit(dw9781c_i2c_exit);
 
 MODULE_AUTHOR("Po-Hao Huang <Po-Hao.Huang@mediatek.com>");
 MODULE_DESCRIPTION("DW9781C OIS driver");

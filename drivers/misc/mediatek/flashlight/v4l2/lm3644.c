@@ -4,6 +4,7 @@
 #include <linux/delay.h>
 #include <linux/vseq.h>
 #include <linux/module.h>
+#include <linux/workqueue.h>
 #include <linux/i2c.h>
 #include <linux/slab.h>
 #include <linux/mutex.h>
@@ -990,7 +991,30 @@ static struct i2c_driver lm3644_i2c_driver = {
 	.id_table = lm3644_id_table,
 };
 
-vseq_module_i2c_driver(lm3644_i2c_driver);
+static void lm3644_async_register_workfn(struct work_struct *work)
+{
+	int ret = i2c_add_driver(&lm3644_i2c_driver);
+
+	if (ret)
+		pr_err("%s: async i2c_add_driver failed, ret=%d\n",
+		       __func__, ret);
+}
+static DECLARE_WORK(lm3644_async_register_work, lm3644_async_register_workfn);
+
+static int __init lm3644_async_init(void)
+{
+	schedule_work(&lm3644_async_register_work);
+	return 0;
+}
+
+vseq_module_init(lm3644_async_init);
+
+static void __exit lm3644_i2c_exit(void)
+{
+	i2c_del_driver(&lm3644_i2c_driver);
+}
+
+module_exit(lm3644_i2c_exit);
 
 MODULE_AUTHOR("Roger-HY Wang <roger-hy.wang@mediatek.com>");
 MODULE_DESCRIPTION("Texas Instruments LM3644 LED flash driver");
