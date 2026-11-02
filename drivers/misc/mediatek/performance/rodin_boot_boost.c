@@ -15,6 +15,8 @@
 #include <linux/thermal.h>
 #include <linux/workqueue.h>
 
+extern bool bm_boot_completed;
+
 #define RBB_NR_CLUSTER	3
 #define RBB_TICK_MS	150
 #define RBB_WINDOW_MS	30000
@@ -34,6 +36,8 @@ struct rbb_cluster {
 	unsigned int hw_min;
 	unsigned int floor[RBB_RELEASED];	/* kHz per level */
 	bool attached;
+	bool capped_out;		/* parked at hw_min, no longer follows levels */
+	unsigned int cap_cnt;		/* consecutive ticks max < our floor */
 };
 
 static struct rbb_cluster rbb_clusters[RBB_NR_CLUSTER] = {
@@ -58,7 +62,7 @@ static int rbb_state = RBB_WAIT;
 static int rbb_level = RBB_RELEASED;
 static unsigned int rbb_window_ms = RBB_WINDOW_MS;
 static unsigned long rbb_deadline;
-static unsigned int rbb_heat_cnt, rbb_cool_cnt, rbb_cap_cnt, rbb_blind_cnt;
+static unsigned int rbb_heat_cnt, rbb_cool_cnt, rbb_blind_cnt;
 static long rbb_last_temp = -1;
 static bool rbb_temp_ever_read;
 static bool rbb_zone_diag_done;
@@ -86,6 +90,14 @@ static bool rbb_attached_all(void)
 	return n == RBB_NR_CLUSTER;
 }
 
+static void rbb_cap_cnt_reset(void)
+{
+	int i;
+
+	for (i = 0; i < RBB_NR_CLUSTER; i++)
+		rbb_clusters[i].cap_cnt = 0;
+}
+
 static void rbb_apply_level(int level)
 {
 	struct rbb_cluster *c;
@@ -93,7 +105,7 @@ static void rbb_apply_level(int level)
 
 	for (i = 0; i < RBB_NR_CLUSTER; i++) {
 		c = &rbb_clusters[i];
-		if (c->attached)
+		if (c->attached && !c->capped_out)
 			freq_qos_update_request(&rbb_req[i],
 				level == RBB_RELEASED ? c->hw_min :
 							c->floor[level]);
@@ -113,13 +125,21 @@ static void rbb_goto_level(int level, const char *why)
 
 static void rbb_arm(void)
 {
+	int i;
+
+	for (i = 0; i < RBB_NR_CLUSTER; i++) {
+		rbb_clusters[i].cap_cnt = 0;
+		rbb_clusters[i].capped_out = false;
+	}
+
 	rbb_deadline = jiffies + msecs_to_jiffies(rbb_window_ms);
 	rbb_heat_cnt = 0;
 	rbb_cool_cnt = 0;
-	rbb_cap_cnt = 0;
 	rbb_blind_cnt = 0;
 	rbb_temp_ever_read = false;
 	rbb_state = RBB_ACTIVE;
+	if (rbb_level == RBB_L0)
+		rbb_apply_level(RBB_L0);
 	rbb_goto_level(RBB_L0, "arm");
 	schedule_delayed_work(&rbb_work, 0);
 }
@@ -169,6 +189,9 @@ static void rbb_detach_one(int idx)
 	if (freq_qos_request_active(&rbb_req[idx]))
 		freq_qos_remove_request(&rbb_req[idx]);
 	c->attached = false;
+
+	c->capped_out = false;
+	c->cap_cnt = 0;
 
 	/* policy went away; the next CREATE_POLICY re-arms a fresh window */
 	if (rbb_state == RBB_ACTIVE) {
@@ -223,7 +246,6 @@ static void rbb_tick(struct work_struct *work)
 {
 	struct cpufreq_policy *policy;
 	struct rbb_cluster *c;
-	int capped = 0;
 	long temp;
 	int target;
 	int i;
@@ -235,6 +257,12 @@ static void rbb_tick(struct work_struct *work)
 
 	if (time_after_eq(jiffies, rbb_deadline)) {
 		rbb_goto_level(RBB_RELEASED, "window");
+		rbb_state = RBB_DONE;
+		goto out;
+	}
+
+	if (READ_ONCE(bm_boot_completed)) {
+		rbb_goto_level(RBB_RELEASED, "boot done");
 		rbb_state = RBB_DONE;
 		goto out;
 	}
@@ -263,7 +291,7 @@ static void rbb_tick(struct work_struct *work)
 				rbb_goto_level(target, "heat");
 				rbb_heat_cnt = 0;
 				rbb_cool_cnt = 0;
-				rbb_cap_cnt = 0;
+				rbb_cap_cnt_reset();
 			}
 		} else if (target < rbb_level) {
 			if (++rbb_cool_cnt >= RBB_UP_TICKS) {
@@ -277,37 +305,42 @@ static void rbb_tick(struct work_struct *work)
 		}
 	}
 
-	/*
-	 * a real cap (thermal, or MIUI's own max clamp after boot
-	 * completes) lands on policy->max; cur lagging a freshly armed
-	 * floor is a ramp in progress, never a cap.  A max sustained below
-	 * our floor means the userspace thermal manager has taken over
-	 * frequency management (mi_thermald clamps max within seconds of
-	 * boot): hand over outright instead of sawtoothing against its
-	 * clamps -- the window only backstops a boot where the handover
-	 * never arrives.
-	 */
 	if (rbb_level != RBB_RELEASED) {
+		int attached = 0, pending = 0;
+
 		for (i = 0; i < RBB_NR_CLUSTER; i++) {
 			c = &rbb_clusters[i];
 			if (!c->attached)
 				continue;
-			policy = cpufreq_cpu_get(c->first_cpu);
-			if (!policy)
+			attached++;
+			if (c->capped_out)
 				continue;
+
+			policy = cpufreq_cpu_get(c->first_cpu);
+			if (!policy) {
+				pending++;
+				continue;
+			}
 			if (policy->max && policy->max < c->floor[rbb_level])
-				capped++;
+				c->cap_cnt++;
+			else
+				c->cap_cnt = 0;
 			cpufreq_cpu_put(policy);
+
+			if (c->cap_cnt >= RBB_DOWN_TICKS) {
+				freq_qos_update_request(&rbb_req[i], c->hw_min);
+				c->capped_out = true;
+				pr_info("rodin_boot_boost: cpu%u floor withdrawn by max cap\n",
+					c->first_cpu);
+			} else {
+				pending++;
+			}
 		}
 
-		if (capped) {
-			if (++rbb_cap_cnt >= RBB_DOWN_TICKS) {
-				rbb_goto_level(RBB_RELEASED, "handover");
-				rbb_state = RBB_DONE;
-				goto out;
-			}
-		} else {
-			rbb_cap_cnt = 0;
+		if (attached && !pending) {
+			rbb_goto_level(RBB_RELEASED, "handover");
+			rbb_state = RBB_DONE;
+			goto out;
 		}
 	}
 
@@ -421,8 +454,8 @@ static ssize_t status_show(struct kobject *kobj, struct kobj_attribute *attr,
 		off += sysfs_emit_at(buf, off,
 			"cpu%u floor=%u cur=%u attached=%d\n",
 			c->first_cpu,
-			rbb_level == RBB_RELEASED ? c->hw_min :
-						    c->floor[rbb_level],
+			(rbb_level == RBB_RELEASED || c->capped_out) ?
+					c->hw_min : c->floor[rbb_level],
 			policy ? policy->cur : 0, c->attached);
 		if (policy)
 			cpufreq_cpu_put(policy);

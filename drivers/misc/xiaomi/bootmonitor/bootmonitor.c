@@ -137,6 +137,8 @@ static unsigned long log_count_2;
 static struct log_t **bootprof_2;
 static u8 version_change;
 static int bootindex;
+bool bm_boot_completed;
+EXPORT_SYMBOL_GPL(bm_boot_completed);
 
 module_param_string(bootmode, bm_boot_mode, sizeof(bm_boot_mode), 0644);
 module_param_string(fingerprint, build_fingerprint, sizeof(build_fingerprint),
@@ -807,6 +809,8 @@ judge_noprint:
 			break;
 
 		bm_event_counts = stage + 1;
+		if (stage + 1 == BM_EVENT_NR)
+			WRITE_ONCE(bm_boot_completed, true);
 	}
 
 	if (!failed) {
