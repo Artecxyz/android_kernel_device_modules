@@ -1186,6 +1186,9 @@ static int scpsys_apu_power_off(struct generic_pm_domain *genpd)
 
 static int mtk_hwv_is_done(struct scp_domain *scpd)
 {
+	if (time_before(jiffies, READ_ONCE(scpsys_vcp_cooldown)))
+		return 0;;
+
 	struct scp *scp = scpd->scp;
 	struct regmap *hwv_regmap;
 	u32 val = 0, mask = 0;
@@ -1208,6 +1211,9 @@ static int mtk_hwv_is_done(struct scp_domain *scpd)
 
 static int mtk_hwv_is_enable_done(struct scp_domain *scpd)
 {
+	if (time_before(jiffies, READ_ONCE(scpsys_vcp_cooldown)))
+		return 0;;
+
 	struct scp *scp = scpd->scp;
 	struct regmap *hwv_regmap;
 	u32 val = 0, val2 = 0, val3 = 0;
@@ -1232,6 +1238,9 @@ static int mtk_hwv_is_enable_done(struct scp_domain *scpd)
 
 static int mtk_hwv_is_disable_done(struct scp_domain *scpd)
 {
+	if (time_before(jiffies, READ_ONCE(scpsys_vcp_cooldown)))
+		return 0;;
+
 	struct scp *scp = scpd->scp;
 	struct regmap *hwv_regmap;
 	u32 val = 0, val2 = 0;
@@ -1254,6 +1263,9 @@ static int mtk_hwv_is_disable_done(struct scp_domain *scpd)
 
 static bool mtk_check_vcp_is_ready(struct scp_domain *scpd)
 {
+	if (time_before(jiffies, READ_ONCE(scpsys_vcp_cooldown)))
+		return false;;
+
 	if (scpsys_ops == NULL || scpsys_ops->is_vcp_ready == NULL)
 		return true;
 
