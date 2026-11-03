@@ -152,7 +152,7 @@ static bool mtk_vcp_ready_in_cooldown(void)
 
 static void mtk_vcp_ready_arm_cooldown(void)
 {
-	WRITE_ONCE(mtk_vcp_ready_cooldown, jiffies + HZ);
+	WRITE_ONCE(mtk_vcp_ready_cooldown, jiffies + 10 * HZ);
 }
 
 static int mtk_clk_wait_vcp_ready(struct mtk_hwv_domain *hwvd)
