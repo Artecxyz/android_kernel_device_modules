@@ -1588,16 +1588,7 @@ static void mminfra_debug_shutdown(struct platform_device *pdev)
 
 static int mminfra_pm_prepare(struct device *dev)
 {
-	pr_notice("mminfra prepare\n");
-	if (mm_pwr_ver <= mm_pwr_v2) {
-		if (vcp_gipc) {
-			mtk_clk_mminfra_hwv_power_ctrl_optional(true, CLK_MMINFRA_PWR_VOTE_BIT_MMINFRA);
-			WRITE_ONCE(vcp_sleep_prepared, true);
-			writel(MM_SYS_SUSPEND, dbg->vcp_gipc_in_set);
-			pr_notice("VCP_GIPC_IN_SET = 0x%x\n", readl(dbg->vcp_gipc_in_set));
-			mtk_clk_mminfra_hwv_power_ctrl_optional(false, CLK_MMINFRA_PWR_VOTE_BIT_MMINFRA);
-		}
-	}
+	pr_notice("mminfra prepare (vcp kept awake)\n");
 	return 0;
 }
 
@@ -1611,9 +1602,9 @@ static void mminfra_pm_complete(struct device *dev)
 				readl(dbg->spm_base+0xea8), readl(dbg->spm_base+0xeac),
 				readl(dbg->vlp_base+0x91c));
 			pr_notice("mminfra dummy2 = 0x%x\n", readl(dbg->mminfra_base+0x408));
-			writel(MM_SYS_RESUME, dbg->vcp_gipc_in_set);
+			if (READ_ONCE(vcp_sleep_prepared))
+				writel(MM_SYS_RESUME, dbg->vcp_gipc_in_set);
 			WRITE_ONCE(vcp_sleep_prepared, false);
-			pr_notice("VCP_GIPC_IN_SET = 0x%x\n", readl(dbg->vcp_gipc_in_set));
 			mtk_clk_mminfra_hwv_power_ctrl_optional(false,
 				CLK_MMINFRA_PWR_VOTE_BIT_MMINFRA);
 		}
