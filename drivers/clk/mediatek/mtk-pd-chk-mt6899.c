@@ -785,7 +785,7 @@ static void debug_dump(unsigned int id, unsigned int pwr_sta)
 				mt_get_fmeter_freq(fclks->id, fclks->type));
 	}
 
-	BUG_ON(1);
+	WARN_ON(1);
 }
 
 static enum chk_sys_id log_dump_id[] = {

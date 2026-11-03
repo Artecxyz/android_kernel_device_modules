@@ -2332,7 +2332,7 @@ void clkchk_debug_dump_mt6899(enum chk_sys_id id[],
 		}
 
 		if (trigger_bugon)
-			BUG_ON(1);
+			WARN_ON(1);
 	}
 }
 EXPORT_SYMBOL_GPL(clkchk_debug_dump_mt6899);
