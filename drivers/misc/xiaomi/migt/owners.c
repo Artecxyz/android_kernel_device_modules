@@ -146,11 +146,8 @@ const struct kparam_array migt_param_array_glk_minfreq = {
 	.max = 3, .elemsize = 4, .ops = &param_ops_uint, .elem = glk_minfreq,
 };
 
-/* Genuine __param: 70 x 0x28, preserved order and name/ops/arg edges.
- * All permissions are 0644, level=-1, flags=0. The section is metadata;
- * module.c supplies entry/exports; no parent/config/package activation. */
 #define MIGT_PARAM(_name, _ops, _arg) \
-	{ .name = (_name), .mod = THIS_MODULE, .ops = (_ops), \
+	{ .name = ("migt." _name), .mod = THIS_MODULE, .ops = (_ops), \
 	  .perm = 0644, .level = -1, .flags = 0, .arg = (_arg) }
 const struct kernel_param migt_parameters[70] __used __section("__param")
 	__aligned(__alignof__(struct kernel_param)) = {
