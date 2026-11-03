@@ -507,13 +507,18 @@ static void mi_user_roll_wk(struct work_struct *work)
 		if (!mu) {
 			mu = kmem_cache_alloc(mi_user_struct_cachep, GFP_KERNEL);
 			if (mu) {
-				void *old = xa_store(&mi_user_xa, uid, mu, GFP_KERNEL);
+				void *old;
 
-				if (old) {
+				init_mi_user(mu, u);
+				old = xa_store(&mi_user_xa, uid, mu, GFP_KERNEL);
+				if (xa_is_err(old)) {
+					free_uid(mu->user);
+					kmem_cache_free(mi_user_struct_cachep, mu);
+					mu = NULL;
+				} else if (old) {
+					free_uid(mu->user);
 					kmem_cache_free(mi_user_struct_cachep, mu);
 					mu = old;
-				} else {
-					init_mi_user(mu, u);
 				}
 			}
 		}
@@ -964,7 +969,8 @@ static int __init mi_sched_init(void)
 	}
 	mi_task_struct_cachep = kmem_cache_create("mi_task_struct", MI_TASK_STATE_SIZE, 0,
 		SLAB_ACCOUNT | SLAB_PANIC | SLAB_HWCACHE_ALIGN, NULL);
-	mi_user_struct_cachep = kmem_cache_create("mi_user_struct", 0xc0, 0,
+	mi_user_struct_cachep = kmem_cache_create("mi_user_struct",
+		sizeof(struct mi_user_struct), 0,
 		SLAB_ACCOUNT | SLAB_PANIC | SLAB_HWCACHE_ALIGN, NULL);
 	sched_wq = alloc_workqueue("mi_sched", WQ_UNBOUND, 0);
 	if (!sched_wq) {

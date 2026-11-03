@@ -65,13 +65,13 @@ struct mi_user_struct {
 	u32 initialized;                       /* 0x00 */
 	u32 unknown_04;
 	u64 magic;                             /* 0x08 */
-	rwlock_t lock;                         /* 0x10 */
+	rwlock_t lock;                         /* 0x10, rwlock_t 8B on this build */
 	u32 unknown_14;
-	struct list_head tasks;                /* 0x18 */
-	u64 sup_runtime[6];                    /* 0x28 */
-	u64 big_runtime[6];                    /* 0x58 */
-	u64 little_runtime[6];                 /* 0x88 */
-	struct user_struct *user;              /* 0xb8 */
+	struct list_head tasks;                /* 0x20 */
+	u64 sup_runtime[6];                    /* 0x30 */
+	u64 big_runtime[6];                    /* 0x60 */
+	u64 little_runtime[6];                 /* 0x90 */
+	struct user_struct *user;              /* 0xc0 */
 };
 
 /* All 0x1f0 bytes are exported as stock per-CPU data. Stock free-task uses
