@@ -640,6 +640,15 @@ void qi_vh_comm_unregister(void)
 	/* The restricted RT probe is intentionally left registered by stock. */
 	unregister_trace_android_vh_free_task(qi_free_task, NULL);
 }
+static void qi_task_fork(void *unused, struct task_struct *p)
+{
+	if (p)
+		p->android_oem_data1[2] = 0;
+}
+int qi_vh_fork_register(void)
+{
+	return register_trace_android_rvh_sched_fork(qi_task_fork, NULL);
+}
 int qi_vh_binder_register(void)
 {
 	int first = 0, ret;
