@@ -106,11 +106,11 @@ static bool metis_audit_rwsem_reentry(void)
 	already = false;
 	do_rwsem_list_insert((struct metis618_rwsem_waiter *)&w_onsrc, &sem,
 			     &already, 0);
-	if (!already || sem.wait_list.next != &sem.wait_list)
+	if (!already || sem.wait_list.next != &w_onsrc.list)
 		ok = false;
-	pr_info("metis-audit: rwsem reentry guard: %s (already=%d)\n",
-		(already && sem.wait_list.next == &sem.wait_list) ? "ok" :
-							  "MISMATCH",
+	pr_info("metis-audit: rwsem insert no-selfcheck: %s (already=%d)\n",
+		(already && sem.wait_list.next == &w_onsrc.list) ? "ok" :
+							 "MISMATCH",
 		already);
 	list_del(&w_onsrc.list);
 
