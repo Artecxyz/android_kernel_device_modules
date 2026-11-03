@@ -226,10 +226,12 @@ static int __mminfra_hwvoter_power_ctrl(struct mtk_hwv_domain *hwvd,
 
 	if (onoff) {
 		/* wait until VOTER_ACK = 1 */
-		ret = readx_poll_timeout_atomic(mtk_mminfra_hwv_is_enable_done, hwvd, tmp, tmp > 0,
-				MTK_POLL_DELAY_US, MTK_POLL_300MS_TIMEOUT);
-		if (ret < 0)
-			goto err_hwv_done;
+		if (!mtk_vcp_ready_in_cooldown()) {
+			ret = readx_poll_timeout_atomic(mtk_mminfra_hwv_is_enable_done, hwvd, tmp, tmp > 0,
+					MTK_POLL_DELAY_US, MTK_POLL_300MS_TIMEOUT);
+			if (ret < 0)
+				goto err_hwv_done;
+		}
 	}
 
 	spin_unlock_irqrestore(&mminfra_vote_lock, flags);
