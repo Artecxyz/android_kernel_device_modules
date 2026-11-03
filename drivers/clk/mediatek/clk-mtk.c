@@ -22,21 +22,12 @@
 
 #include "clk-mtk.h"
 #include "clk-gate.h"
-#include <linux/iopoll.h>
-#include <linux/jiffies.h>
-#include "../../misc/mediatek/mminfra/mtk-mminfra-debug.h"
 
-/* mtk-mminfra-debug.h defines the same pair; guard to avoid redefinition. */
-#ifndef MTK_POLL_HWV_VOTE_CNT
 #define MTK_POLL_HWV_VOTE_CNT		(2500)
-#endif
-#ifndef MTK_POLL_HWV_VOTE_US
 #define MTK_POLL_HWV_VOTE_US		2
-#endif
 #define MTK_POLL_DELAY_US		10
 #define MTK_POLL_300MS_TIMEOUT		(300 * USEC_PER_MSEC)
-#define MTK_POLL_1S_TIMEOUT		USEC_PER_SEC
-#define MTK_POLL_VCP_WAKE_TIMEOUT	(50 * USEC_PER_MSEC)
+#define MTK_POLL_1S_TIMEOUT		(5000 * USEC_PER_MSEC)
 
 #define MMINFRA_DONE_STA		BIT(0)
 #define VCP_READY_STA			BIT(1)
@@ -110,14 +101,8 @@ struct ipi_callbacks *mtk_clk_get_ipi_cb(void)
 }
 EXPORT_SYMBOL_GPL(mtk_clk_get_ipi_cb);
 
-static unsigned long mtk_vcp_ready_cooldown;
-static bool mtk_vcp_ready_in_cooldown(void);
-
 static int mtk_vcp_is_ready(struct mtk_hwv_domain *hwvd)
 {
-	if (time_before(jiffies, READ_ONCE(mtk_vcp_ready_cooldown)))
-		return 0;;
-
 	u32 val = 0, mask = 0;
 
 	if (mmproc_sspm_vote_sync_bits_support)
@@ -135,9 +120,6 @@ static int mtk_vcp_is_ready(struct mtk_hwv_domain *hwvd)
 
 static int mtk_mminfra_hwv_is_enable_done(struct mtk_hwv_domain *hwvd)
 {
-	if (time_before(jiffies, READ_ONCE(mtk_vcp_ready_cooldown)))
-		return 0;;
-
 	u32 val = 0, mask = 0;
 
 	if (mmproc_sspm_vote_sync_bits_support)
@@ -152,44 +134,6 @@ static int mtk_mminfra_hwv_is_enable_done(struct mtk_hwv_domain *hwvd)
 	return 0;
 }
 
-static unsigned long mtk_vcp_ready_cooldown;
-
-static bool mtk_vcp_ready_in_cooldown(void)
-{
-	return time_before(jiffies, READ_ONCE(mtk_vcp_ready_cooldown));
-}
-
-static void mtk_vcp_ready_arm_cooldown(void)
-{
-	WRITE_ONCE(mtk_vcp_ready_cooldown, jiffies + 10 * HZ);
-}
-
-static int mtk_clk_wait_vcp_ready(struct mtk_hwv_domain *hwvd)
-{
-	int ret, tmp;
-
-	if (mtk_mminfra_vcp_sleep_prepared())
-		return 0;
-
-	if (mtk_vcp_ready_in_cooldown())
-		return -ETIMEDOUT;
-
-	ret = readx_poll_timeout_atomic(mtk_vcp_is_ready, hwvd, tmp, tmp > 0,
-			MTK_POLL_DELAY_US, MTK_POLL_1S_TIMEOUT);
-	if (!ret) {
-		WRITE_ONCE(mtk_vcp_ready_cooldown, 0);
-		return 0;
-	}
-
-	mtk_mminfra_vcp_wake_request();
-
-	ret = readx_poll_timeout_atomic(mtk_vcp_is_ready, hwvd, tmp, tmp > 0,
-			MTK_POLL_DELAY_US, MTK_POLL_VCP_WAKE_TIMEOUT);
-	if (ret < 0)
-		mtk_vcp_ready_arm_cooldown();
-	return ret;
-}
-
 static int __mminfra_hwvoter_power_ctrl(struct mtk_hwv_domain *hwvd,
 			unsigned int vote_msk, bool onoff)
 {
@@ -201,14 +145,14 @@ static int __mminfra_hwvoter_power_ctrl(struct mtk_hwv_domain *hwvd,
 	int ret = 0;
 	int tmp = 0;
 	int i = 0;
-	bool locked = false;
-
-	ret = mtk_clk_wait_vcp_ready(hwvd);
-	if (ret < 0)
-		goto err_hwv_prepare;
 
 	spin_lock_irqsave(&mminfra_vote_lock, flags);
-	locked = true;
+
+	/* wait until VCP_READY_ACK = 1 */
+	ret = readx_poll_timeout_atomic(mtk_vcp_is_ready, hwvd, tmp, tmp > 0,
+			MTK_POLL_DELAY_US, MTK_POLL_1S_TIMEOUT);
+	if (ret < 0)
+		goto err_hwv_prepare;
 
 	en_ofs = hwvd->data->en_ofs;
 	if (onoff) {
@@ -235,16 +179,13 @@ static int __mminfra_hwvoter_power_ctrl(struct mtk_hwv_domain *hwvd,
 
 	if (onoff) {
 		/* wait until VOTER_ACK = 1 */
-		if (!mtk_vcp_ready_in_cooldown()) {
-			ret = readx_poll_timeout_atomic(mtk_mminfra_hwv_is_enable_done, hwvd, tmp, tmp > 0,
-					MTK_POLL_DELAY_US, MTK_POLL_300MS_TIMEOUT);
-			if (ret < 0)
-				goto err_hwv_done;
-		}
+		ret = readx_poll_timeout_atomic(mtk_mminfra_hwv_is_enable_done, hwvd, tmp, tmp > 0,
+				MTK_POLL_DELAY_US, MTK_POLL_300MS_TIMEOUT);
+		if (ret < 0)
+			goto err_hwv_done;
 	}
 
 	spin_unlock_irqrestore(&mminfra_vote_lock, flags);
-	locked = false;
 
 	return 0;
 
@@ -256,14 +197,10 @@ err_hwv_vote:
 	dev_err(hwvd->dev, "Failed to hwv vote %s timeout %s(%d %x %x)\n", onoff ? "on" : "off",
 			hwvd->data->name, ret, vote_msk, val);
 err_hwv_prepare:
-	if (!mtk_vcp_ready_in_cooldown())
-		regmap_read(hwvd->regmap, hwvd->data->done_ofs, &val);
-	else
-		val = 0;
+	regmap_read(hwvd->regmap, hwvd->data->done_ofs, &val);
 	dev_err(hwvd->dev, "Failed to vcp boot-up timeout %s(%x)\n", hwvd->data->name, val);
 
-	if (locked)
-		spin_unlock_irqrestore(&mminfra_vote_lock, flags);
+	spin_unlock_irqrestore(&mminfra_vote_lock, flags);
 
 	mtk_clk_notify(NULL, hwvd->regmap, hwvd->data->name,
 			hwvd->data->en_ofs, 0,
@@ -278,26 +215,11 @@ void mtk_clk_polling_vcp_ready(void)
 	int ret = 0;
 	int tmp = 0;
 
-	if (mtk_mminfra_vcp_sleep_prepared())
-		return;
-
-	if (mtk_vcp_ready_in_cooldown())
-		return;
-
 	/* wait until VCP_READY_ACK = 1 */
 	ret = readx_poll_timeout_atomic(mtk_vcp_is_ready, &mminfra_hwv_domain, tmp, tmp > 0,
 			MTK_POLL_DELAY_US, MTK_POLL_1S_TIMEOUT);
-	if (!ret) {
-		WRITE_ONCE(mtk_vcp_ready_cooldown, 0);
-		return;
-	}
-
-	mtk_mminfra_vcp_wake_request();
-	ret = readx_poll_timeout_atomic(mtk_vcp_is_ready, &mminfra_hwv_domain, tmp, tmp > 0,
-			MTK_POLL_DELAY_US, MTK_POLL_VCP_WAKE_TIMEOUT);
 	if (ret < 0) {
-		mtk_vcp_ready_arm_cooldown();
-		val = 0;
+		regmap_read(mminfra_hwv_domain.regmap, mminfra_hwv_domain.data->done_ofs, &val);
 		dev_err(mminfra_hwv_domain.dev, "Failed to vcp boot-up timeout %s(%x)\n",
 				mminfra_hwv_domain.data->name, val);
 

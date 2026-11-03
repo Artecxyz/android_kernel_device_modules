@@ -8,7 +8,6 @@
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
-#include <linux/jiffies.h>
 #include <linux/module.h>
 #include <linux/mfd/syscon.h>
 #include <linux/of_device.h>
@@ -146,31 +145,10 @@ static const struct scpsys_plat_ops *scpsys_ops;
 static void turn_onoff_infra(enum infra_onoff_enum on);
 static bool mtk_check_vcp_is_ready(struct scp_domain *scpd);
 
-static unsigned long scpsys_vcp_cooldown;
-
-static int scpsys_poll_hwv_done(struct scp_domain *scpd,
-				int (*op)(struct scp_domain *))
-{
-	int tmp, ret2;
-
-	if (time_before(jiffies, READ_ONCE(scpsys_vcp_cooldown)))
-		return -ETIMEDOUT;
-	ret2 = readx_poll_timeout_atomic(op, scpd, tmp, tmp > 0,
-					 MTK_POLL_DELAY_US, MTK_POLL_IRQ_TIMEOUT);
-	if (ret2 < 0)
-		WRITE_ONCE(scpsys_vcp_cooldown, jiffies + 10 * HZ);
-	else
-		WRITE_ONCE(scpsys_vcp_cooldown, 0);
-	return ret2;
-}
-
 static int scpsys_wait_vcp_ready(struct scp_domain *scpd, const char *name)
 {
 	bool atomic_ctx = scpd->genpd.flags & GENPD_FLAG_IRQ_SAFE;
 	int ret, tmp;
-
-	if (time_before(jiffies, READ_ONCE(scpsys_vcp_cooldown)))
-		return -ETIMEDOUT;
 
 	if (atomic_ctx)
 		ret = readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd, tmp,
@@ -180,10 +158,8 @@ static int scpsys_wait_vcp_ready(struct scp_domain *scpd, const char *name)
 		ret = readx_poll_timeout(mtk_check_vcp_is_ready, scpd, tmp,
 					 tmp > 0, MTK_POLL_DELAY_US,
 					 MTK_POLL_1S_TIMEOUT);
-	if (!ret) {
-		WRITE_ONCE(scpsys_vcp_cooldown, 0);
+	if (!ret)
 		return 0;
-	}
 
 	if (mtk_mminfra_vcp_sleep_prepared()) {
 		pr_warn_ratelimited("[scpsys] %s: vcp asleep in suspend window, skip wait\n",
@@ -194,16 +170,12 @@ static int scpsys_wait_vcp_ready(struct scp_domain *scpd, const char *name)
 	mtk_mminfra_vcp_wake_request();
 
 	if (atomic_ctx)
-		ret = readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd, tmp,
-						tmp > 0, MTK_POLL_DELAY_US,
-						MTK_POLL_VCP_WAKE_TIMEOUT);
-	else
-		ret = readx_poll_timeout(mtk_check_vcp_is_ready, scpd, tmp,
-					 tmp > 0, MTK_POLL_DELAY_US,
-					 MTK_POLL_VCP_WAKE_TIMEOUT);
-	if (ret < 0)
-		WRITE_ONCE(scpsys_vcp_cooldown, jiffies + 10 * HZ);
-	return ret;
+		return readx_poll_timeout_atomic(mtk_check_vcp_is_ready, scpd, tmp,
+						 tmp > 0, MTK_POLL_DELAY_US,
+						 MTK_POLL_VCP_WAKE_TIMEOUT);
+	return readx_poll_timeout(mtk_check_vcp_is_ready, scpd, tmp,
+				  tmp > 0, MTK_POLL_DELAY_US,
+				  MTK_POLL_VCP_WAKE_TIMEOUT);
 }
 
 static DEFINE_SPINLOCK(hwv_infra_lock);
@@ -675,11 +647,6 @@ static void scpsys_extb_iso_up(struct scp_domain *scpd)
 	writel(val, ctl_addr);
 }
 
-#define scpsys_poll_ack(scpd, op, val, cond, delay_us, timeout) \
-	(((scpd)->genpd.flags & GENPD_FLAG_IRQ_SAFE) \
-	 ? readx_poll_timeout_atomic(op, (scpd), val, cond, delay_us, timeout) \
-	 : readx_poll_timeout(op, (scpd), val, cond, delay_us, timeout))
-
 static int scpsys_power_on(struct generic_pm_domain *genpd)
 {
 	struct scp_domain *scpd = container_of(genpd, struct scp_domain, genpd);
@@ -720,10 +687,10 @@ static int scpsys_power_on(struct generic_pm_domain *genpd)
 	writel(val, ctl_addr);
 	/* wait until PWR_ACK = 1 */
 	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_IS_PWR_CON_ON))
-		ret = scpsys_poll_ack(scpd, scpsys_pwr_ack_is_on, tmp, tmp > 0,
+		ret = readx_poll_timeout_atomic(scpsys_pwr_ack_is_on, scpd, tmp, tmp > 0,
 				MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
 	else
-		ret = scpsys_poll_ack(scpd, scpsys_sta_is_on, tmp, tmp > 0,
+		ret = readx_poll_timeout_atomic(scpsys_sta_is_on, scpd, tmp, tmp > 0,
 				MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
 	if (ret < 0)
 		goto err_pwr_ack;
@@ -735,10 +702,10 @@ static int scpsys_power_on(struct generic_pm_domain *genpd)
 	writel(val, ctl_addr);
 	/* wait until PWR_ACK = 1 */
 	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_IS_PWR_CON_ON))
-		ret = scpsys_poll_ack(scpd, scpsys_pwr_ack_2nd_is_on, tmp, tmp > 0,
+		ret = readx_poll_timeout_atomic(scpsys_pwr_ack_2nd_is_on, scpd, tmp, tmp > 0,
 				MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
 	else
-		ret = scpsys_poll_ack(scpd, scpsys_sta_2nd_is_on, tmp, tmp > 0,
+		ret = readx_poll_timeout_atomic(scpsys_sta_2nd_is_on, scpd, tmp, tmp > 0,
 				MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
 	if (ret < 0)
 		goto err_pwr_ack;
@@ -970,10 +937,10 @@ static int scpsys_power_off(struct generic_pm_domain *genpd)
 	writel(val, ctl_addr);
 	/* wait until PWR_ACK = 1 */
 	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_IS_PWR_CON_ON))
-		ret = scpsys_poll_ack(scpd, scpsys_pwr_ack_is_on, tmp, tmp == 0,
+		ret = readx_poll_timeout_atomic(scpsys_pwr_ack_is_on, scpd, tmp, tmp == 0,
 				MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
 	else
-		ret = scpsys_poll_ack(scpd, scpsys_sta_is_on, tmp, tmp == 0,
+		ret = readx_poll_timeout_atomic(scpsys_sta_is_on, scpd, tmp, tmp == 0,
 				MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
 	if (ret < 0)
 		goto out;
@@ -984,10 +951,10 @@ static int scpsys_power_off(struct generic_pm_domain *genpd)
 
 	/* wait until PWR_ACK = 0 */
 	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_IS_PWR_CON_ON))
-		ret = scpsys_poll_ack(scpd, scpsys_pwr_ack_2nd_is_on, tmp, tmp == 0,
+		ret = readx_poll_timeout_atomic(scpsys_pwr_ack_2nd_is_on, scpd, tmp, tmp == 0,
 				MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
 	else
-		ret = scpsys_poll_ack(scpd, scpsys_sta_2nd_is_on, tmp, tmp == 0,
+		ret = readx_poll_timeout_atomic(scpsys_sta_2nd_is_on, scpd, tmp, tmp == 0,
 				MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
 	if (ret < 0)
 		goto out;
@@ -1057,10 +1024,10 @@ static int scpsys_md_power_on(struct generic_pm_domain *genpd)
 
 	/* wait until PWR_ACK = 1 */
 	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_IS_PWR_CON_ON))
-		ret = scpsys_poll_ack(scpd, scpsys_pwr_ack_is_on, tmp, tmp > 0,
+		ret = readx_poll_timeout_atomic(scpsys_pwr_ack_is_on, scpd, tmp, tmp > 0,
 				MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
 	else
-		ret = scpsys_poll_ack(scpd, scpsys_sta_is_on, tmp, tmp > 0,
+		ret = readx_poll_timeout_atomic(scpsys_sta_is_on, scpd, tmp, tmp > 0,
 				 MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
 	if (ret < 0)
 		goto err_pwr_ack;
@@ -1119,10 +1086,10 @@ static int scpsys_md_power_off(struct generic_pm_domain *genpd)
 
 	/* wait until PWR_ACK = 0 */
 	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_IS_PWR_CON_ON))
-		ret = scpsys_poll_ack(scpd, scpsys_pwr_ack_is_on, tmp, tmp == 0,
+		ret = readx_poll_timeout_atomic(scpsys_pwr_ack_is_on, scpd, tmp, tmp == 0,
 				MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
 	else
-		ret = scpsys_poll_ack(scpd, scpsys_sta_is_on, tmp, tmp == 0,
+		ret = readx_poll_timeout_atomic(scpsys_sta_is_on, scpd, tmp, tmp == 0,
 				 MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
 	if (ret < 0)
 		goto out;
@@ -1186,9 +1153,6 @@ static int scpsys_apu_power_off(struct generic_pm_domain *genpd)
 
 static int mtk_hwv_is_done(struct scp_domain *scpd)
 {
-	if (time_before(jiffies, READ_ONCE(scpsys_vcp_cooldown)))
-		return 0;;
-
 	struct scp *scp = scpd->scp;
 	struct regmap *hwv_regmap;
 	u32 val = 0, mask = 0;
@@ -1211,9 +1175,6 @@ static int mtk_hwv_is_done(struct scp_domain *scpd)
 
 static int mtk_hwv_is_enable_done(struct scp_domain *scpd)
 {
-	if (time_before(jiffies, READ_ONCE(scpsys_vcp_cooldown)))
-		return 0;;
-
 	struct scp *scp = scpd->scp;
 	struct regmap *hwv_regmap;
 	u32 val = 0, val2 = 0, val3 = 0;
@@ -1238,9 +1199,6 @@ static int mtk_hwv_is_enable_done(struct scp_domain *scpd)
 
 static int mtk_hwv_is_disable_done(struct scp_domain *scpd)
 {
-	if (time_before(jiffies, READ_ONCE(scpsys_vcp_cooldown)))
-		return 0;;
-
 	struct scp *scp = scpd->scp;
 	struct regmap *hwv_regmap;
 	u32 val = 0, val2 = 0;
@@ -1263,9 +1221,6 @@ static int mtk_hwv_is_disable_done(struct scp_domain *scpd)
 
 static bool mtk_check_vcp_is_ready(struct scp_domain *scpd)
 {
-	if (time_before(jiffies, READ_ONCE(scpsys_vcp_cooldown)))
-		return false;;
-
 	if (scpsys_ops == NULL || scpsys_ops->is_vcp_ready == NULL)
 		return true;
 
@@ -1325,7 +1280,8 @@ static int scpsys_hwv_power_on(struct generic_pm_domain *genpd)
 
 	dev_dbg(scp->dev, "[scpsys] %s: hwv pre-done-poll\n", genpd->name);
 	/* wait for irq status idle */
-	ret = scpsys_poll_hwv_done(scpd, mtk_hwv_is_done);
+	ret = readx_poll_timeout_atomic(mtk_hwv_is_done, scpd, tmp, tmp > 0,
+			MTK_POLL_DELAY_US, MTK_POLL_IRQ_TIMEOUT);
 	if (ret < 0)
 		goto err_hwv_prepare;
 
@@ -1352,7 +1308,8 @@ static int scpsys_hwv_power_on(struct generic_pm_domain *genpd)
 	}
 
 	/* wait until VOTER_ACK = 1 */
-	ret = scpsys_poll_hwv_done(scpd, mtk_hwv_is_enable_done);
+	ret = readx_poll_timeout_atomic(mtk_hwv_is_enable_done, scpd, tmp, tmp > 0,
+			MTK_POLL_DELAY_US, MTK_POLL_300MS_TIMEOUT);
 	if (ret < 0)
 		goto err_hwv_done;
 
@@ -1432,7 +1389,8 @@ static int scpsys_hwv_power_off(struct generic_pm_domain *genpd)
 	}
 
 	/* wait for irq status idle */
-	ret = scpsys_poll_hwv_done(scpd, mtk_hwv_is_done);
+	ret = readx_poll_timeout_atomic(mtk_hwv_is_done, scpd, tmp, tmp > 0,
+			MTK_POLL_DELAY_US, MTK_POLL_IRQ_TIMEOUT);
 	if (ret < 0)
 		goto err_hwv_prepare;
 
@@ -1460,7 +1418,8 @@ static int scpsys_hwv_power_off(struct generic_pm_domain *genpd)
 	}
 
 	/* wait until VOTER_ACK = 0 */
-	ret = scpsys_poll_hwv_done(scpd, mtk_hwv_is_disable_done);
+	ret = readx_poll_timeout_atomic(mtk_hwv_is_disable_done, scpd, tmp, tmp > 0,
+			MTK_POLL_DELAY_US, MTK_POLL_300MS_TIMEOUT);
 	if (ret < 0)
 		goto err_hwv_done;
 
@@ -1519,7 +1478,7 @@ static int scpsys_pbus_power_on(struct generic_pm_domain *genpd)
 	writel(val, ctl_addr);
 
 	/* wait until PWR_ACK == 1 */
-	ret = scpsys_poll_ack(scpd, scpsys_pbus_pwr_ack_is_on, tmp, tmp > 0,
+	ret = readx_poll_timeout_atomic(scpsys_pbus_pwr_ack_is_on, scpd, tmp, tmp > 0,
 			MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
 
 	if (ret < 0)
@@ -1573,7 +1532,7 @@ static int scpsys_pbus_power_off(struct generic_pm_domain *genpd)
 	writel(val, ctl_addr);
 
 	/* wait until PWR_ACK == 0 */
-	ret = scpsys_poll_ack(scpd, scpsys_pbus_pwr_ack_is_on, tmp, tmp == 0,
+	ret = readx_poll_timeout_atomic(scpsys_pbus_pwr_ack_is_on, scpd, tmp, tmp == 0,
 			MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
 
 	if (ret < 0)
@@ -1656,7 +1615,8 @@ int __mminfra_hwv_power_ctrl(struct scp_domain *scpd, struct regmap *regmap,
 	if (onoff) {
 		tmp = 0;
 		/* wait until VOTER_ACK = 1 */
-		ret = scpsys_poll_hwv_done(scpd, mtk_mminfra_hwv_is_enable_done);
+		ret = readx_poll_timeout_atomic(mtk_mminfra_hwv_is_enable_done, scpd, tmp, tmp > 0,
+				MTK_POLL_DELAY_US, MTK_POLL_300MS_TIMEOUT);
 		if (ret < 0)
 			goto err_hwv_done;
 		scpd->is_on = true;

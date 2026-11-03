@@ -106,16 +106,6 @@ static void vcp_A_wdt_handler(struct tasklet_struct *t)
 		}
 	}
 
-	if (is_suspending) {
-		pr_notice("[VCP] wdt during suspend window, skip force reset\n");
-		if (reg0)
-			vcp_wdt_clear(0);
-		if (reg1)
-			vcp_wdt_clear(1);
-		enable_irq(t->data);
-		return;
-	}
-
 	wait_vcp_ready_to_reboot();
 	/* Wakeup mobile_log_d after vcp flush the log */
 	vcp_logger_wakeup_handler(0, NULL, NULL, 0);
