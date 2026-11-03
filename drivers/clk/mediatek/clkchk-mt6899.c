@@ -5,6 +5,7 @@
  */
 
 #include <linux/clk.h>
+#include <linux/hardirq.h>
 #include <linux/vseq.h>
 #include <linux/clk-provider.h>
 #include <linux/io.h>
@@ -2308,6 +2309,12 @@ void clkchk_debug_dump_mt6899(enum chk_sys_id id[],
 {
 	static bool hwv_dump_once_latch;
 	const struct fmeter_clk *fclks;
+
+	if (in_atomic() || irqs_disabled()) {
+		pr_warn_ratelimited("[clkchk] %s: suppressed in atomic context\n",
+				    exception_name);
+		return;
+	}
 
 	if (trigger_vcp_dump && hwv_dump_once_latch) {
 		pr_warn_ratelimited("[clkchk] %s: dump suppressed (already dumped this boot)\n",
