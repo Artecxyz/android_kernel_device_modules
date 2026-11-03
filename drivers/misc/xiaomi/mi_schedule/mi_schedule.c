@@ -140,6 +140,7 @@ static void init_mi_task(struct mi_task_struct *t, struct task_struct *p)
 	t->task = p;
 	t->user = NULL;
 	t->initial_exec_runtime = p->se.sum_exec_runtime;
+	t->last_exec_runtime = t->initial_exec_runtime;
 	memset(t->raw + 0x110, 0, 0x90);
 	MI_FIELD(t, u32, 0x1a0) = 0;
 	MI_FIELD(t, u32, 0x1c8) = 0;
