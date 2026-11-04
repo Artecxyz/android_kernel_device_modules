@@ -1295,11 +1295,36 @@ static void vcp_pm_clocks_restore_all(void)
 		pr_debug("[VCP] %s: pm_runtime_get_sync %d\n", __func__, retval);
 }
 
+static void vcp_pm_clocks_resume_core(void)
+{
+	int retval;
+
+	if (!IS_ERR(vcpclk)) {
+		retval = clk_prepare_enable(vcpclk);
+		if (retval)
+			pr_debug("[VCP] %s: vcpclk %d\n", __func__, retval);
+	}
+	if (!IS_ERR(vcpsel)) {
+		retval = clk_prepare_enable(vcpsel);
+		if (retval)
+			pr_debug("[VCP] %s: vcpsel %d\n", __func__, retval);
+	}
+}
+
 static bool vcp_clocks_early_granted;
 
 void vcp_resume_grant_clocks(void)
 {
-	vcp_pm_clocks_restore_all();
+	int retval;
+
+	if (!IS_ERR(vcp26m)) {
+		retval = clk_prepare_enable(vcp26m);
+		if (retval)
+			pr_debug("[VCP] %s: vcp26m %d\n", __func__, retval);
+	}
+	retval = pm_runtime_get_sync(vcp_power_devs);
+	if (retval)
+		pr_debug("[VCP] %s: pm_runtime_get_sync %d\n", __func__, retval);
 	WRITE_ONCE(vcp_clocks_early_granted, true);
 }
 EXPORT_SYMBOL_GPL(vcp_resume_grant_clocks);
@@ -1402,6 +1427,8 @@ static int vcp_pm_event(struct notifier_block *notifier
 				}
 				if (!READ_ONCE(vcp_clocks_early_granted))
 					vcp_pm_clocks_restore_all();
+				else
+					vcp_pm_clocks_resume_core();
 				WRITE_ONCE(vcp_clocks_early_granted, false);
 
 				vcp_enable_dapc();
