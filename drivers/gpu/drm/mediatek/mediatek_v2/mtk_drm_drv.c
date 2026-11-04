@@ -81,7 +81,7 @@
 #include <linux/interconnect.h>
 #include "dvfsrc-exp.h"
 #endif
-static inline void mtk_smi_init_power_off(void) { }
+#include <soc/mediatek/mtk_smi_internal.h>
 
 #include "mtk_dsi.h"
 
