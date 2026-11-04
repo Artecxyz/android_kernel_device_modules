@@ -361,7 +361,6 @@ int metis_wakeup_init(void)
 	register_trace_android_vh_syscall_prctl_finished(
 		metis_wakeup_syscall_prctl_finished_hook, NULL);
 	register_trace_android_rvh_wake_up_new_task(wake_up_new_task_hook, NULL);
-	register_trace_android_vh_do_futex(metis_wakeup_futex_wait_hook, NULL);
 	return 0;
 }
 

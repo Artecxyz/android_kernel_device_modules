@@ -21,7 +21,8 @@
 
 #include "metis-final-trace.h"
 
-void mi_mutex_list_add_hook(struct mutex *lock, struct mutex_waiter *waiter,
+void mi_mutex_list_add_hook(void *unused, struct mutex *lock,
+			    struct mutex_waiter *waiter,
 			    struct list_head *list, bool *already_on_list)
 {
 	struct list_head *cursor, *next, *prev, *new;
@@ -208,6 +209,12 @@ void mi_rwsem_lock_starttime(void *unused, struct rw_semaphore *sem)
 	mi_record_lock_starttime(current, start, "rwsem");
 }
 
+void mi_rwsem_write_wait_start(void *unused, struct rw_semaphore *sem)
+{
+	mi_rwsem_write_wait_start_hook(unused, sem);
+	mi_rwsem_lock_starttime(unused, sem);
+}
+
 void mi_mutex_lock_starttime(void *unused, struct mutex *lock)
 {
 	const unsigned long start = 1;
@@ -225,6 +232,12 @@ void mi_mutex_lock_starttime(void *unused, struct mutex *lock)
 		pr_info("metis-link: record mutex lock, cs_stat_type: %d\n", (s32)stat);
 	task = current;
 	mi_record_lock_starttime(task, start, "mutex");
+}
+
+void mi_mutex_wait_start(void *unused, struct mutex *lock)
+{
+	mi_mutex_wait_start_hook(unused, lock);
+	mi_mutex_lock_starttime(unused, lock);
 }
 
 void mi_rtmutex_lock_starttime(void *unused, struct rt_mutex *lock)
