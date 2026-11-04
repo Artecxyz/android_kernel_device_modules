@@ -1271,6 +1271,8 @@ int vcp_disable_pm_clk(enum feature_id id)
 	return 0;
 }
 
+static bool vcp_clocks_early_granted;
+
 static int vcp_pm_event(struct notifier_block *notifier
 			, unsigned long pm_event, void *unused)
 {
@@ -1367,12 +1369,13 @@ static int vcp_pm_event(struct notifier_block *notifier
 						pr_notice("[VCP] %s: post mminfra on %d\n",
 							__func__, mm_ret);
 				}
-				if (!IS_ERR(vcp26m)) {
-					retval = clk_prepare_enable(vcp26m);
-					if (retval)
-						pr_debug("[VCP] %s: clk_prepare_enable vcp26m\n",
-							__func__);
-				}
+				if (!READ_ONCE(vcp_clocks_early_granted)) {
+					if (!IS_ERR(vcp26m)) {
+						retval = clk_prepare_enable(vcp26m);
+						if (retval)
+							pr_debug("[VCP] %s: clk_prepare_enable vcp26m\n",
+								__func__);
+					}
 				if (!IS_ERR(vcpclk)) {
 					retval = clk_prepare_enable(vcpclk);
 					if (retval)
@@ -1388,6 +1391,8 @@ static int vcp_pm_event(struct notifier_block *notifier
 				retval = pm_runtime_get_sync(vcp_power_devs);
 				if (retval)
 					pr_debug("[VCP] %s: pm_runtime_get_sync\n", __func__);
+				}
+				WRITE_ONCE(vcp_clocks_early_granted, false);
 
 				vcp_enable_dapc();
 				vcp_enable_irqs();
@@ -2756,6 +2761,32 @@ void vcp_region_info_init(void)
 #else
 void vcp_region_info_init(void) {}
 #endif
+
+void vcp_resume_grant_clocks(void)
+{
+	int retval;
+
+	if (!IS_ERR(vcp26m)) {
+		retval = clk_prepare_enable(vcp26m);
+		if (retval)
+			pr_debug("[VCP] %s: vcp26m %d\n", __func__, retval);
+	}
+	if (!IS_ERR(vcpclk)) {
+		retval = clk_prepare_enable(vcpclk);
+		if (retval)
+			pr_debug("[VCP] %s: vcpclk %d\n", __func__, retval);
+	}
+	if (!IS_ERR(vcpsel)) {
+		retval = clk_prepare_enable(vcpsel);
+		if (retval)
+			pr_debug("[VCP] %s: vcpsel %d\n", __func__, retval);
+	}
+	retval = pm_runtime_get_sync(vcp_power_devs);
+	if (retval)
+		pr_debug("[VCP] %s: pm_runtime_get_sync %d\n", __func__, retval);
+	WRITE_ONCE(vcp_clocks_early_granted, true);
+}
+EXPORT_SYMBOL_GPL(vcp_resume_grant_clocks);
 
 void vcp_recovery_init(void)
 {

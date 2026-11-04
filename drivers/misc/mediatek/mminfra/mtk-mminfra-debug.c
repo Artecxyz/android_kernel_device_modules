@@ -1606,6 +1606,7 @@ static void mminfra_pm_complete(struct device *dev)
 	pr_notice("mminfra complete\n");
 	if (mm_pwr_ver <= mm_pwr_v2) {
 		if (vcp_gipc) {
+			vcp_resume_grant_clocks();
 			mtk_clk_mminfra_hwv_power_ctrl_optional(true, CLK_MMINFRA_PWR_VOTE_BIT_MMINFRA);
 			pr_notice("mminfra mtcmos = 0x%x, hfrp mtcmos = 0x%x, done bits=0x%x\n",
 				readl(dbg->spm_base+0xea8), readl(dbg->spm_base+0xeac),
@@ -1632,19 +1633,6 @@ static int mminfra_pm_suspend_noirq(struct device *dev)
 	return 0;
 }
 
-static int mminfra_pm_resume_noirq(struct device *dev)
-{
-	pr_debug("mminfra resume noirq\n");
-	if (mm_pwr_ver <= mm_pwr_v2) {
-		if (vcp_gipc && READ_ONCE(vcp_sleep_prepared)) {
-			writel(MM_SYS_RESUME, dbg->vcp_gipc_in_set);
-			WRITE_ONCE(vcp_sleep_prepared, false);
-			pr_debug("VCP_GIPC_IN_SET = 0x%x\n", readl(dbg->vcp_gipc_in_set));
-		}
-	}
-	return 0;
-}
-
 void mtk_mminfra_vcp_wake_request(void)
 {
 	if (mm_pwr_ver <= mm_pwr_v2) {
@@ -1667,7 +1655,6 @@ static const struct dev_pm_ops mminfra_debug_pm_ops = {
 	.complete = mminfra_pm_complete,
 	.suspend = mminfra_pm_suspend,
 	.suspend_noirq = mminfra_pm_suspend_noirq,
-	.resume_noirq = mminfra_pm_resume_noirq,
 };
 
 static const struct of_device_id of_mminfra_debug_match_tbl[] = {
