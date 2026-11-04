@@ -144,6 +144,21 @@ static void mtk_eas_can_migrate_task(void *ignore, struct task_struct *p,
 	metis_bridge_can_migrate_task(p, dst_cpu, can_migrate);
 }
 
+extern void group_android_rvh_wake_up_new_task(void *unused, struct task_struct *new);
+extern void vip_new_tasks(void *unused, struct task_struct *new);
+extern void wake_up_new_task_hook(void *unused, struct task_struct *task);
+
+static void mtk_eas_wake_up_new_task(void *unused, struct task_struct *new)
+{
+#if IS_ENABLED(CONFIG_MTK_SCHED_GROUP_AWARE)
+	group_android_rvh_wake_up_new_task(unused, new);
+#endif
+#if IS_ENABLED(CONFIG_MTK_SCHED_VIP_TASK)
+	vip_new_tasks(unused, new);
+#endif
+	wake_up_new_task_hook(unused, new);
+}
+
 static void sched_rq_load_hook(void *data, struct cfs_rq *rq)
 {
 	if (trace_sched_rq_load_enabled())
@@ -1042,6 +1057,11 @@ static int __init mtk_scheduler_init(void)
 		mtk_task_data_guard_fail("mtk_sched");
 		return -ENODEV;
 	}
+
+	ret = register_trace_android_rvh_wake_up_new_task(
+			mtk_eas_wake_up_new_task, NULL);
+	if (ret)
+		pr_info("register android_rvh_wake_up_new_task failed, returned %d\n", ret);
 
 	/* build cpu_array for hints-based gear search*/
 	init_cpu_array();

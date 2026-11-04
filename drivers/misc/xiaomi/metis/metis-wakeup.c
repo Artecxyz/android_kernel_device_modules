@@ -357,10 +357,9 @@ int set_metis_wakeup_task(const char *value, const struct kernel_param *param)
 
 int metis_wakeup_init(void)
 {
-	/* The three stock registration returns are intentionally ignored. */
+	/* The stock registration return is intentionally ignored. */
 	register_trace_android_vh_syscall_prctl_finished(
 		metis_wakeup_syscall_prctl_finished_hook, NULL);
-	register_trace_android_rvh_wake_up_new_task(wake_up_new_task_hook, NULL);
 	return 0;
 }
 
