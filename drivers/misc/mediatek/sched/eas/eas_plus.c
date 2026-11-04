@@ -93,10 +93,6 @@ void mtk_find_busiest_group(void *data, struct sched_group *busiest,
 	int src_cpu = -1;
 	int dst_cpu = dst_rq->cpu;
 
-
-	if (!get_eas_hook())
-		return;
-
 	if (cpu_paused(dst_cpu)) {
 		*out_balance = 1;
 		if (trace_sched_find_busiest_group_enabled())
@@ -144,9 +140,6 @@ void mtk_cpu_overutilized(void *data, int cpu, int *overutilized)
 	struct rq *rq = cpu_rq(cpu);
 	unsigned long sum_util = 0, sum_cap = 0;
 	int i = 0;
-
-	if (!get_eas_hook())
-		return;
 
 	rcu_read_lock();
 	pd = rcu_dereference(rq->rd->pd);
@@ -566,8 +559,6 @@ void mtk_tick_entry(void *data, struct rq *rq)
 	bool sbb_trigger, is_cpu_to_update_thermal = false, update_all __maybe_unused = true;
 	u64 idle_time, wall_time, cpu_utilize;
 	struct sbb_cpu_data *sbb_data = per_cpu(sbb, rq->cpu);
-	if (!get_eas_hook())
-		return;
 
 	irq_log_store();
 
@@ -662,9 +653,6 @@ EXPORT_SYMBOL_GPL(get_wake_sync);
 
 void mtk_set_wake_flags(void *data, int *wake_flags, unsigned int *mode)
 {
-	if (!get_eas_hook())
-		return;
-
 	if (!sched_sync_hint_enable)
 		*wake_flags &= ~WF_SYNC;
 }
@@ -845,9 +833,6 @@ void check_for_migration(struct task_struct *p)
 
 void hook_scheduler_tick(void *data, struct rq *rq)
 {
-	if (!get_eas_hook())
-		return;
-
 	if (rq->curr->policy == SCHED_NORMAL)
 		check_for_migration(rq->curr);
 }
@@ -858,10 +843,6 @@ void mtk_hook_after_enqueue_task(void *data, struct rq *rq,
 	int this_cpu = smp_processor_id();
 	struct sugov_rq_data *sugov_data_ptr;
 	struct sugov_rq_data *sugov_data_ptr2;
-
-
-	if (!get_eas_hook())
-		return;
 
 	irq_log_store();
 
@@ -1020,14 +1001,6 @@ unsigned long shared_buck_calc_pwr_eff(struct energy_env *eenv, int dst_cpu,
 #endif
 
 #if IS_ENABLED(CONFIG_MTK_EAS)
-void mtk_pelt_rt_tp(void *data, struct rq *rq)
-{
-	if (!get_eas_hook())
-		return;
-
-	cpufreq_update_util(rq, 0);
-}
-
 static inline unsigned long task_util(struct task_struct *p)
 {
 	return READ_ONCE(p->se.avg.util_avg);
@@ -1043,61 +1016,6 @@ static inline unsigned long task_util_est(struct task_struct *p)
 	if (sched_feat(UTIL_EST) && is_util_est_enable())
 		return max(task_util(p), _task_util_est(p));
 	return task_util(p);
-}
-
-static inline s64 entity_key(struct cfs_rq *cfs_rq, struct sched_entity *se)
-{
-	return (s64)(se->vruntime - cfs_rq->zero_vruntime);
-}
-
-int _entity_eligible(struct cfs_rq *cfs_rq, struct sched_entity *se)
-{
-	return entity_eligible(cfs_rq, se);
-}
-
-#if 0
-int _entity_eligible_66(struct cfs_rq *cfs_rq, struct sched_entity *se)
-{
-	struct sched_entity *curr = cfs_rq->curr;
-	s64 avg = cfs_rq->avg_vruntime;
-	long load = cfs_rq->avg_load;
-
-	if (curr && curr->on_rq) {
-		unsigned long weight = scale_load_down(curr->load.weight);
-
-		avg += entity_key(cfs_rq, curr) * weight;
-		load += weight;
-	}
-
-	return avg >= entity_key(cfs_rq, se) * load;
-}
-#endif
-
-void mtk_sched_switch(void *data, struct task_struct *prev,
-		struct task_struct *next, struct rq *rq)
-{
-	if (!get_eas_hook())
-		return;
-
-	if (next->pid == 0)
-		per_cpu(sbb, rq->cpu)->active = 0;
-
-	if (trace_sched_stat_vdeadline_enabled()) {
-		if (prev->pid != 0 && next->pid != 0) {
-			if (prev->prio > 99 && next->prio > 99) {
-				if (_entity_eligible(&(rq->cfs), &(prev->se)))
-					trace_sched_stat_vdeadline(prev, next);
-			}
-		}
-	}
-
-#if IS_ENABLED(CONFIG_MTK_SCHED_VIP_TASK)
-	vip_sched_switch(prev, next, rq);
-#endif /* CONFIG_MTK_SCHED_VIP_TASK */
-
-#if IS_ENABLED(CONFIG_MTK_SCHED_FAST_LOAD_TRACKING)
-	flt_android_rvh_schedule(data, prev, next, rq);
-#endif
 }
 
 void mtk_update_misfit_status(void *data, struct task_struct *p, struct rq *rq, bool *need_update)

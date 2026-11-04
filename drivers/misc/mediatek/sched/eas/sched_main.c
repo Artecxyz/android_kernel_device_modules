@@ -77,54 +77,7 @@ static inline void sched_asym_cpucapacity_init(void)
 		mtk_sched_asym_cpucapacity = 0;
 }
 
-static void sched_task_util_hook(void *data, struct sched_entity *se)
-{
-	if (!get_eas_hook())
-		return;
-
-	if (trace_sched_task_util_enabled()) {
-		struct task_struct *p;
-		struct sched_avg *sa;
-
-		if (!entity_is_task(se))
-			return;
-
-		p = container_of(se, struct task_struct, se);
-		sa = &se->avg;
-
-		trace_sched_task_util(p->pid,
-				sa->util_avg, sa->util_est);
-	}
-}
-
-static void sched_task_uclamp_hook(void *data, struct sched_entity *se)
-{
-	if (!get_eas_hook())
-		return;
-
-	if (trace_sched_task_uclamp_enabled()) {
-		struct task_struct *p;
-		struct uclamp_se *uc_min_req, *uc_max_req;
-		unsigned long util;
-
-		if (!entity_is_task(se))
-			return;
-
-		p = container_of(se, struct task_struct, se);
-		util = READ_ONCE(se->avg.util_est);
-		util = max(util, READ_ONCE(se->avg.util_avg));
-		uc_min_req = &p->uclamp_req[UCLAMP_MIN];
-		uc_max_req = &p->uclamp_req[UCLAMP_MAX];
-
-		trace_sched_task_uclamp(p->pid, util,
-				p->uclamp[UCLAMP_MIN].active,
-				p->uclamp[UCLAMP_MIN].value, p->uclamp[UCLAMP_MAX].value,
-				uc_min_req->user_defined, uc_min_req->value,
-				uc_max_req->user_defined, uc_max_req->value);
-	}
-}
-
-static void sched_select_task_rq_fair_hook(void *ignore, struct task_struct *p,
+void sched_select_task_rq_fair_hook(void *ignore, struct task_struct *p,
 							int prev_cpu, int sd_flag,
 							int wake_flags, int *target_cpu)
 {
@@ -136,9 +89,6 @@ static void sched_select_task_rq_fair_hook(void *ignore, struct task_struct *p,
 
 	if (!(wake_flags & WF_TTWU) || (wake_flags & WF_CURRENT_CPU) ||
 	    (sd_flag & (SD_BALANCE_FORK | SD_BALANCE_EXEC)))
-		return;
-
-	if (!get_eas_hook())
 		return;
 
 	rd = cpu_rq(smp_processor_id())->rd;
@@ -176,7 +126,6 @@ extern void hook_rvh_can_migrate_task(void *data, struct task_struct *p,
 static void mtk_eas_select_task_rq_fair(void *ignore, struct task_struct *p,
 		int prev_cpu, int sd_flag, int wake_flags, int *target_cpu)
 {
-	sched_select_task_rq_fair_hook(ignore, p, prev_cpu, sd_flag, wake_flags, target_cpu);
 	metis_bridge_select_task_rq_fair(p, prev_cpu, sd_flag, wake_flags, target_cpu);
 	tt_hook_select_task_rq_fair(p, prev_cpu, sd_flag, wake_flags, target_cpu);
 }
@@ -184,7 +133,6 @@ static void mtk_eas_select_task_rq_fair(void *ignore, struct task_struct *p,
 static void mtk_eas_select_task_rq_rt(void *ignore, struct task_struct *p,
 		int prev_cpu, int sd_flag, int wake_flags, int *new_cpu)
 {
-	mtk_select_task_rq_rt(ignore, p, prev_cpu, sd_flag, wake_flags, new_cpu);
 	qi_select_task_rq_rt(p, prev_cpu, sd_flag, wake_flags, new_cpu);
 	metis_bridge_select_task_rq_rt(p, prev_cpu, sd_flag, wake_flags, new_cpu);
 }
@@ -193,7 +141,6 @@ static void mtk_eas_can_migrate_task(void *ignore, struct task_struct *p,
 		int dst_cpu, int *can_migrate)
 {
 	hook_rvh_can_migrate_task(ignore, p, dst_cpu, can_migrate);
-	mtk_can_migrate_task(ignore, p, dst_cpu, can_migrate);
 	metis_bridge_can_migrate_task(p, dst_cpu, can_migrate);
 }
 
@@ -292,9 +239,6 @@ void mtk_check_d_tasks(void *data, struct task_struct *p,
 void mtk_setscheduler_uclamp(void *data, struct task_struct *tsk,
 	int clamp_id, unsigned int value)
 {
-	if (!get_eas_hook())
-		return;
-
 	if (trace_sched_set_uclamp_enabled())
 		trace_sched_set_uclamp(tsk->pid,
 		task_cpu(tsk), task_on_rq_queued(tsk), clamp_id, value);
@@ -340,7 +284,7 @@ static void mtk_post_init_entity_util_avg(void *data, struct sched_entity *se)
 	bool post_init_util_ctl = sched_post_init_util_enable_get();
 	int freq;
 
-	if (!post_init_util_ctl || !get_eas_hook())
+	if (!post_init_util_ctl)
 		return;
 
 	if (likely(entity_is_task(se)))
@@ -429,14 +373,6 @@ static void mtk_sched_trace_init(void)
 {
 	int ret = 0;
 
-	ret = register_trace_pelt_se_tp(sched_task_util_hook, NULL);
-	if (ret)
-		pr_info("register sched_task_util_hook failed!\n");
-
-	ret = register_trace_pelt_se_tp(sched_task_uclamp_hook, NULL);
-	if (ret)
-		pr_info("register sched_task_uclamp_hook failed!\n");
-
 	ret = register_trace_sched_util_est_cfs_tp(sched_rq_load_hook, NULL);
 	if (ret)
 		pr_info("register sched_rq_load_hook failed!\n");
@@ -449,8 +385,6 @@ static void mtk_sched_trace_init(void)
 
 static void mtk_sched_trace_exit(void)
 {
-	unregister_trace_pelt_se_tp(sched_task_util_hook, NULL);
-	unregister_trace_pelt_se_tp(sched_task_uclamp_hook, NULL);
 	unregister_trace_sched_util_est_cfs_tp(sched_rq_load_hook, NULL);
 }
 
@@ -1173,47 +1107,14 @@ static int __init mtk_scheduler_init(void)
 	if (ret)
 		pr_info("register android_rvh_can_migrate_task failed\n");
 
-	if (get_eas_hook()) {
-		ret = register_trace_android_rvh_cpu_overutilized(
-				mtk_cpu_overutilized, NULL);
-		if (ret)
-			pr_info("register trace_android_rvh_cpu_overutilized failed\n");
-	}
-
-
-	if (get_eas_hook()) {
-		ret = register_trace_android_rvh_tick_entry(
-				mtk_tick_entry, NULL);
-		if (ret)
-			pr_info("register android_rvh_tick_entry failed\n");
-	}
-
-
 	ret = register_trace_android_vh_set_wake_flags(
 			mtk_set_wake_flags, NULL);
 	if (ret)
 		pr_info("register android_vh_set_wake_flags failed\n");
 
-	ret = register_trace_pelt_rt_tp(mtk_pelt_rt_tp, NULL);
-	if (ret)
-		pr_info("register mtk_pelt_rt_tp hooks failed, returned %d\n", ret);
-
-	if (get_eas_hook()) {
-		ret = register_trace_android_rvh_schedule(mtk_sched_switch, NULL);
-		if (ret)
-			pr_info("register mtk_sched_switch hooks failed, returned %d\n", ret);
-	}
-
 	ret = register_trace_android_rvh_update_misfit_status(mtk_update_misfit_status, NULL);
 	if (ret)
 		pr_info("register mtk_update_misfit_status hooks failed, returned %d\n", ret);
-
-#if IS_ENABLED(CONFIG_MTK_NEWIDLE_BALANCE)
-	ret = register_trace_android_rvh_sched_newidle_balance(
-			mtk_sched_newidle_balance, NULL);
-	if (ret)
-		pr_info("register android_rvh_sched_newidle_balance failed\n");
-#endif
 
 	pr_debug(TAG"Start to init eas_ioctl driver\n");
 	parent = proc_mkdir("easmgr", NULL);
@@ -1232,26 +1133,10 @@ static int __init mtk_scheduler_init(void)
 	if (ret)
 		pr_info("register mtk_cpu_util_cfs_boost_hook hooks failed, returned %d\n", ret);
 
-	if (get_eas_hook()) {
-		ret = register_trace_android_vh_scheduler_tick(hook_scheduler_tick, NULL);
-		if (ret)
-			pr_info("scheduler: register scheduler_tick hooks failed, returned %d\n", ret);
-	}
-
-	if (get_eas_hook()) {
-		ret = register_trace_android_rvh_after_enqueue_task(mtk_hook_after_enqueue_task, NULL);
-		if (ret)
-			pr_info("register android_rvh_after_enqueue_task failed, returned %d\n", ret);
-	}
-
 	ret = register_trace_android_rvh_select_task_rq_rt(mtk_eas_select_task_rq_rt, NULL);
 	if (ret)
 		pr_info("register mtk_select_task_rq_rt hooks failed, returned %d\n", ret);
 
-
-	ret = register_trace_android_rvh_find_lowest_rq(mtk_find_lowest_rq, NULL);
-	if (ret)
-		pr_info("register find_lowest_rq hooks failed, returned %d\n", ret);
 
 	ret = register_trace_android_vh_sched_pelt_multiplier(mtk_sched_pelt_multiplier, NULL);
 	if (ret)
@@ -1294,7 +1179,6 @@ out_wq:
 static void __exit mtk_scheduler_exit(void)
 {
 	mtk_sched_trace_exit();
-	unregister_trace_android_vh_scheduler_tick(hook_scheduler_tick, NULL);
 	cleanup_sched_common_sysfs();
 #if IS_ENABLED(CONFIG_MTK_SCHED_FAST_LOAD_TRACKING)
 	exit_flt_platform();

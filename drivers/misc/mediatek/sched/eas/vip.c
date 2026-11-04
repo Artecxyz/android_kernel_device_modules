@@ -1138,53 +1138,6 @@ preempt:
 	*preempt = true;
 }
 
-void vip_cfs_tick(struct rq *rq)
-{
-	struct vip_rq *vrq = &per_cpu(vip_rq, cpu_of(rq));
-	struct vip_task_struct *vts;
-	struct rq_flags rf;
-
-	vts = &(mtk_task_of(rq->donor))->vip_task;
-
-	if (unlikely(!vip_enable))
-		return;
-
-	if (list_empty_careful(&vrq->vip_tasks))
-		return;
-
-	rq_lock(rq, &rf);
-
-	if (vts->vip_list.next && !link_with_others(&vts->vip_list))
-		goto out;
-	account_vip_runtime(rq, rq->donor);
-	/*
-	 * If the current is not VIP means, we have to re-schedule to
-	 * see if we can run any other task including VIP tasks.
-	 */
-	if ((vrq->vip_tasks.next != &vts->vip_list) && rq->cfs.h_nr_runnable > 1)
-		resched_curr(rq);
-
-out:
-	rq_unlock(rq, &rf);
-}
-
-void vip_lb_tick(struct rq *rq)
-{
-	vip_cfs_tick(rq);
-}
-
-void vip_scheduler_tick(void *unused, struct rq *rq)
-{
-	struct task_struct *p = rq->curr;
-
-	if (unlikely(!vip_enable))
-		return;
-
-	if (!vip_fair_task(p))
-		return;
-
-	vip_lb_tick(rq);
-}
 #if IS_ENABLED(CONFIG_FAIR_GROUP_SCHED)
 /* Walk up scheduling entities hierarchy */
 #define for_each_sched_entity(se) \
@@ -1193,56 +1146,6 @@ void vip_scheduler_tick(void *unused, struct rq *rq)
 #define for_each_sched_entity(se) \
 	for (; se; se = NULL)
 #endif
-
-void vip_replace_next_task_fair(void *unused, struct rq *rq, struct task_struct **p,
-				struct task_struct *prev)
-{
-	struct vip_rq *vrq = &per_cpu(vip_rq, cpu_of(rq));
-	struct vip_task_struct *vts;
-	struct task_struct *vip;
-
-	if (unlikely(!vip_enable))
-		return;
-
-	/* We don't have VIP tasks queued */
-	if (!link_with_others(&vrq->vip_tasks)) {
-		/* we should pull VIPs from other CPU */
-		return;
-	}
-
-	/* Return the first task from VIP queue */
-	vts = list_first_entry(&vrq->vip_tasks, struct vip_task_struct, vip_list);
-	vip = vts_to_ts(vts);
-
-	*p = vip;
-}
-
-__no_kcsan
-void vip_dequeue_task(void *unused, struct rq *rq, struct task_struct *p, int flags,
-			bool *dequeue_task_result)
-{
-	struct vip_task_struct *vts = &(mtk_task_of(p))->vip_task;
-	bool delayed;
-
-	if (unlikely(!vip_enable))
-		return;
-
-	delayed = !dequeue_task_result || !*dequeue_task_result ||
-		  p->se.sched_delayed;
-
-	if (link_with_others(&vts->vip_list))
-		deactivate_vip_task(p, rq);
-
-	/*
-	 * Reset the exec time during sleep so that it starts
-	 * from scratch upon next wakeup. total_exec should
-	 * be preserved when task is enq/deq while it is on
-	 * runqueue.
-	 */
-
-	if (!delayed && READ_ONCE(p->__state) != TASK_RUNNING)
-		vts->total_exec = 0;
-}
 
 inline bool vip_fair_task(struct task_struct *p)
 {
@@ -1305,87 +1208,6 @@ void init_vip_group(void)
 	rcu_read_unlock();
 }
 
-DEFINE_PER_CPU(struct task_struct *, runnable_vip);
-void vip_push_runnable(struct rq *src_rq)
-{
-	int this_cpu = cpu_of(src_rq);
-	int new_cpu = -1;
-	struct task_struct *task_to_pushed = per_cpu(runnable_vip, src_rq->cpu);
-	struct vip_task_struct *vts;
-	struct rq *dst_rq;
-
-	if (in_interrupt())
-		goto put_task;
-
-	if (cpumask_weight(task_to_pushed->cpus_ptr) <= 1)
-		goto put_task;
-
-	vts = &(mtk_task_of(task_to_pushed))->vip_task;
-	vts->faster_compute_eng = true;
-	mtk_find_energy_efficient_cpu(NULL, task_to_pushed, this_cpu, 0, &new_cpu);
-
-	if (new_cpu < 0)
-		goto put_task;
-
-	if (new_cpu == this_cpu)
-		goto put_task;
-
-	dst_rq = cpu_rq(new_cpu);
-	double_lock_balance(src_rq, dst_rq);
-
-	if (in_interrupt())
-		goto unlock;
-
-	if ((task_rq(task_to_pushed) != src_rq) ||
-		(cpu_rq(task_cpu(task_to_pushed))->curr->pid == task_to_pushed->pid) ||
-		(!mtk_task_migratable(task_to_pushed)) ||
-		is_migration_disabled(task_to_pushed))
-		goto unlock;
-
-	/* de-queue from curr rq */
-	update_rq_clock(src_rq);
-
-	if (!cpu_online(new_cpu) || cpu_paused(new_cpu))
-		goto unlock;
-
-	deactivate_task(src_rq, task_to_pushed, DEQUEUE_NOCLOCK);
-	set_task_cpu(task_to_pushed, new_cpu);
-
-	/* en-queue to dst rq */
-	update_rq_clock(dst_rq);
-	lockdep_assert_rq_held(dst_rq);
-	activate_task(dst_rq, task_to_pushed, ENQUEUE_NOCLOCK);
-	wakeup_preempt(dst_rq, task_to_pushed, 0);
-
-	trace_sched_force_migrate(task_to_pushed, new_cpu, MIGR_SWITCH_PUSH_VIP);
-
-unlock:
-	double_unlock_balance(src_rq, dst_rq);
-put_task:
-	put_task_struct(task_to_pushed);
-}
-
-DEFINE_PER_CPU(struct balance_callback, vip_push_head);
-void vip_sched_switch(struct task_struct *prev, struct task_struct *next, struct rq *rq)
-{
-	if (in_interrupt())
-		return;
-
-	if (!task_is_vip(prev, NOT_VIP))
-		return;
-
-	if (!mtk_task_migratable(prev))
-		return;
-
-	if (next->prio == 0)
-		return;
-
-	/* VIP task is runnable, push it. */
-	get_task_struct(prev);
-	per_cpu(runnable_vip, rq->cpu) = prev;
-	queue_balance_callback(rq, &per_cpu(vip_push_head, rq->cpu), vip_push_runnable);
-}
-
 void register_vip_hooks(void)
 {
 	int ret = 0;
@@ -1395,19 +1217,6 @@ void register_vip_hooks(void)
 	if (ret)
 		pr_info("register cpu_cgroup_online hooks failed, returned %d\n", ret);
 
-	if (get_eas_hook()) {
-		ret = register_trace_android_vh_scheduler_tick(vip_scheduler_tick, NULL);
-		if (ret)
-			pr_info("register scheduler_tick failed\n");
-
-		ret = register_trace_android_rvh_replace_next_task_fair(vip_replace_next_task_fair, NULL);
-		if (ret)
-			pr_info("register replace_next_task_fair hooks failed, returned %d\n", ret);
-
-		ret = register_trace_android_rvh_after_dequeue_task(vip_dequeue_task, NULL);
-		if (ret)
-			pr_info("register after_dequeue_task hooks failed, returned %d\n", ret);
-	}
 }
 
 void vip_init(void)
