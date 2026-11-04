@@ -98,6 +98,19 @@ void metis_final_preempt_wakeup_policy(struct rq *rq, struct task_struct *task,
 	*preempt = old_priority < new_priority;
 }
 
+void metis_final_check_preempt_wakeup_hook(void *unused, struct rq *rq,
+		struct task_struct *p, bool *preempt, bool *nopreempt, int wake_flags,
+		struct sched_entity *se, struct sched_entity *pse)
+{
+	bool skip_mtk_vip = false;
+	struct metis_rq *state;
+
+	state = per_cpu_ptr(&metis_runqueues, cpu_of(rq));
+	if (!MI_FIELD(state, u8, 0x268) && !MI_FIELD(state, u64, 0x270))
+		return;
+	metis_final_preempt_wakeup_policy(rq, p, preempt, nopreempt, &skip_mtk_vip);
+}
+
 /* Algorithm only: 00125d2c / .text+0x1d304..0x1d434. Real scheduler.ko
  * caller passes task,mask,int-found,int*lowest,NULL. Fifth ignored formal
  * type remains UNKNOWN; this carrier is not a guessed original entry. */
