@@ -889,6 +889,8 @@ int tgid_vip_on(void)
 /* basic vip interace */
 void set_task_basic_vip_and_throttle(int pid, unsigned int throttle_time)
 {
+	if (MTK_TASK_DATA_ABSENT())
+		return;
 	struct task_struct *p;
 	struct vip_task_struct *vts;
 	int done = 0;
