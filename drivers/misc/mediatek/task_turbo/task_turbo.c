@@ -114,7 +114,7 @@ static uint32_t latency_turbo = SUB_FEAT_LOCK | SUB_FEAT_BINDER |
 				SUB_FEAT_SCHED;
 static uint32_t launch_turbo =  SUB_FEAT_LOCK | SUB_FEAT_BINDER |
 				SUB_FEAT_SCHED | SUB_FEAT_FLAVOR_BIGCORE;
-static DEFINE_SPINLOCK(TURBO_SPIN_LOCK);
+static DEFINE_MUTEX(TURBO_LOCK);
 static DEFINE_SPINLOCK(RWSEM_SPIN_LOCK);
 static DEFINE_SPINLOCK(check_lock);
 static DEFINE_MUTEX(cpu_lock);
@@ -322,10 +322,10 @@ static int enable_tt_vip(const char *buf, const struct kernel_param *kp)
 	tt_vip_enable = !!val;
 
 	if (!tt_vip_enable) {
-		spin_lock(&TURBO_SPIN_LOCK);
+		mutex_lock(&TURBO_LOCK);
 		for (i = 0; i < TURBO_PID_COUNT; i++)
 			turbo_pid_snap[i] = turbo_pid[i];
-		spin_unlock(&TURBO_SPIN_LOCK);
+		mutex_unlock(&TURBO_LOCK);
 		for (i = 0; i < TURBO_PID_COUNT; i++) {
 			if (turbo_pid_snap[i])
 				unset_task_vvip(turbo_pid_snap[i]);
@@ -1825,7 +1825,7 @@ static int set_task_turbo_feats(const char *buf,
 	if (ret)
 		return ret;
 
-	spin_lock(&TURBO_SPIN_LOCK);
+	mutex_lock(&TURBO_LOCK);
 	if (val == latency_turbo ||
 	    val == launch_turbo  || val == 0)
 		ret = param_set_uint(buf, kp);
@@ -1839,7 +1839,7 @@ static int set_task_turbo_feats(const char *buf,
 			turbo_pid[i] = 0;
 		}
 	}
-	spin_unlock(&TURBO_SPIN_LOCK);
+	mutex_unlock(&TURBO_LOCK);
 
 	for (i = 0; i < TURBO_PID_COUNT; i++) {
 		if (stale_pid[i])
@@ -1879,13 +1879,13 @@ static int add_turbo_list_by_pid(pid_t pid)
 	if (pid < 0 || pid > PID_MAX_DEFAULT)
 		return retval;
 
-	spin_lock(&TURBO_SPIN_LOCK);
+	mutex_lock(&TURBO_LOCK);
 	if (!add_turbo_list_locked(pid))
 		goto unlock;
 
 	retval = set_turbo_task(pid, TURBO_ENABLE);
 unlock:
-	spin_unlock(&TURBO_SPIN_LOCK);
+	mutex_unlock(&TURBO_LOCK);
 	return retval;
 }
 
@@ -1923,10 +1923,10 @@ static int unset_turbo_list_by_pid(pid_t pid)
 	if (pid < 0 || pid > PID_MAX_DEFAULT)
 		return retval;
 
-	spin_lock(&TURBO_SPIN_LOCK);
+	mutex_lock(&TURBO_LOCK);
 	remove_turbo_list_locked(pid);
 	retval = unset_turbo_task(pid);
-	spin_unlock(&TURBO_SPIN_LOCK);
+	mutex_unlock(&TURBO_LOCK);
 	return retval;
 }
 
@@ -2024,7 +2024,7 @@ static void add_turbo_list(struct task_struct *p)
 {
 	struct task_turbo_t *turbo_data;
 
-	spin_lock(&TURBO_SPIN_LOCK);
+	mutex_lock(&TURBO_LOCK);
 	if (add_turbo_list_locked(p->pid)) {
 		turbo_data = get_task_turbo_t(p);
 		turbo_data->turbo = TURBO_ENABLE;
@@ -2032,7 +2032,7 @@ static void add_turbo_list(struct task_struct *p)
 		set_scheduler_tuning(p);
 		trace_turbo_set(p);
 	}
-	spin_unlock(&TURBO_SPIN_LOCK);
+	mutex_unlock(&TURBO_LOCK);
 }
 
 /*
@@ -2054,13 +2054,13 @@ static void remove_turbo_list(struct task_struct *p)
 {
 	struct task_turbo_t *turbo_data;
 
-	spin_lock(&TURBO_SPIN_LOCK);
+	mutex_lock(&TURBO_LOCK);
 	turbo_data = get_task_turbo_t(p);
 	remove_turbo_list_locked(p->pid);
 	turbo_data->turbo = TURBO_DISABLE;
 	unset_scheduler_tuning(p);
 	trace_turbo_set(p);
-	spin_unlock(&TURBO_SPIN_LOCK);
+	mutex_unlock(&TURBO_LOCK);
 }
 
 static void probe_android_vh_cgroup_set_task(void *ignore, int ret,
