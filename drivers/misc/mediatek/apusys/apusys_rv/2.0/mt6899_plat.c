@@ -22,6 +22,7 @@
 #include "../apu_debug.h"
 #include "../apu_config.h"
 #include "../apu_hw.h"
+#include "../apu_ipi.h"
 #include "../apu_excep.h"
 #include "apummu_tbl.h"
 
@@ -33,10 +34,13 @@ static struct mtk_apu *g_apu;
 static struct workqueue_struct *apu_workq;
 static struct delayed_work timeout_work;
 
+/* serialize firmware PDN path and host idle-timer power off */
+static DEFINE_MUTEX(pwr_off_seq_mtx);
+
 /*
  * COLD BOOT power off timeout
  *
- * exception will trigger
+ * power off will trigger
  * if power on and not power off
  * without ipi send
  */
@@ -45,10 +49,13 @@ static struct delayed_work timeout_work;
 /*
  * WARM BOOT power off timeout
  *
- * excpetion will trigger
- * if power off not done after ipi send
+ * power off will trigger
+ * if no host ipi send after the last one
  */
 #define IPI_PWROFF_TIMEOUT_MS (60 * 1000)
+
+/* re-check interval while IPI traffic is still draining */
+#define APU_PWROFF_RETRY_MS (5 * 1000)
 
 #define CHECK_BIT(var, pos) ((var) & (1<<(pos)))
 
@@ -56,14 +63,31 @@ static void apu_timeout_work(struct work_struct *work)
 {
 	struct mtk_apu *apu = g_apu;
 	struct device *dev = apu->dev;
+	struct mtk_apu_hw_ops *hw_ops = &apu->platdata->ops;
+	int ret;
 
 	if (apu->bypass_pwr_off_chk) {
 		dev_info(dev, "%s: skip aee\n", __func__);
 		return;
 	}
 
-	apu->bypass_pwr_off_chk = true;
-	apusys_rv_aee_warn("APUSYS_RV", "APUSYS_RV_POWER_OFF_TIMEOUT");
+	if (pm_runtime_suspended(apu->dev))
+		return;
+
+	ret = apu_ipi_lock(apu);
+	if (ret) {
+		queue_delayed_work(apu_workq, &timeout_work,
+				   msecs_to_jiffies(APU_PWROFF_RETRY_MS));
+		return;
+	}
+
+	ret = hw_ops->power_off(apu);
+	apu_ipi_unlock(apu);
+
+	if (ret) {
+		apu->bypass_pwr_off_chk = true;
+		apusys_rv_aee_warn("APUSYS_RV", "APUSYS_RV_POWER_OFF_TIMEOUT");
+	}
 }
 
 static uint32_t apusys_rv_smc_call(struct device *dev, uint32_t smc_id,
@@ -484,7 +508,7 @@ error_put_power_dev:
 	return ret;
 }
 
-static int mt6899_apu_power_off(struct mtk_apu *apu)
+static int mt6899_apu_power_off_locked(struct mtk_apu *apu)
 {
 	struct device *dev = apu->dev;
 	int ret, timeout, i;
@@ -584,9 +608,8 @@ iommu_put_error:
 		goto error_get_power_dev;
 	}
 
-	/* clear status & cancel timeout worker */
 	apu->bypass_pwr_off_chk = false;
-	cancel_delayed_work_sync(&timeout_work);
+	cancel_delayed_work(&timeout_work);
 
 	return 0;
 
@@ -601,9 +624,24 @@ error_get_rv_dev:
 	return ret;
 }
 
+static int mt6899_apu_power_off(struct mtk_apu *apu)
+{
+	int ret;
+
+	mutex_lock(&pwr_off_seq_mtx);
+	if (pm_runtime_suspended(apu->dev)) {
+		mutex_unlock(&pwr_off_seq_mtx);
+		return 0;
+	}
+	ret = mt6899_apu_power_off_locked(apu);
+	mutex_unlock(&pwr_off_seq_mtx);
+
+	return ret;
+}
+
 static int mt6899_ipi_send_post(struct mtk_apu *apu)
 {
-	cancel_delayed_work_sync(&timeout_work);
+	cancel_delayed_work(&timeout_work);
 
 	/* bypass SAPU case */
 	if (apu->ipi_id == APU_IPI_SAPU_LOCK)
