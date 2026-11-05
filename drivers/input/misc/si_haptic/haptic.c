@@ -44,6 +44,7 @@
 #include "sih688x.h"
 #include "sih688x_reg.h"
 #include "sih688x_func_config.h"
+#include "../haptic_probe_wq.h"
 
 /*****************************************************
  *
@@ -3609,7 +3610,7 @@ static DECLARE_WORK(sih_async_register_work, sih_async_register_workfn);
 
 static int __init sih_async_init(void)
 {
-	schedule_work(&sih_async_register_work);
+	haptic_probe_queue_work(&sih_async_register_work);
 	return 0;
 }
 

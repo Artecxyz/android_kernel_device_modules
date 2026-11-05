@@ -36,6 +36,7 @@
 #include "richtap_drv.h"
 #include "input_drv.h"
 #include "rt6010.h"
+#include "../haptic_probe_wq.h"
 
 #ifdef  ENABLE_PIN_CONTROL
 static const char *const pctl_names[] = {
@@ -1815,7 +1816,7 @@ static DECLARE_WORK(ics_async_register_work, ics_async_register_workfn);
 
 static int __init ics_async_init(void)
 {
-	schedule_work(&ics_async_register_work);
+	haptic_probe_queue_work(&ics_async_register_work);
 	return 0;
 }
 

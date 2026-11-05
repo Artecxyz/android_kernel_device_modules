@@ -37,6 +37,7 @@
 #include "aw_haptic.h"
 #include "aw8697.h"
 #include "aw86927.h"
+#include "../haptic_probe_wq.h"
 
 #ifdef AAC_RICHTAP_SUPPORT
 #include <linux/mman.h>
@@ -1385,7 +1386,7 @@ static DECLARE_WORK(awinic_async_register_work, awinic_async_register_workfn);
 
 static int __init awinic_async_init(void)
 {
-	schedule_work(&awinic_async_register_work);
+	haptic_probe_queue_work(&awinic_async_register_work);
 	return 0;
 }
 
