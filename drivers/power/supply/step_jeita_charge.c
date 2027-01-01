@@ -1081,9 +1081,13 @@ static void check_charge_data(struct mtk_charger *info)
 	}
 
 	if (!info->cp_slave) {
+		static bool printed;
+
 		info->cp_slave = get_charger_by_name("cp_slave");
-		chr_err("failed to get slave cp charger\n");
-		//return;
+		if (!info->cp_slave && !printed) {
+			printed = true;
+			chr_err("failed to get slave cp charger\n");
+		}
 	}
 
 	charger_dev_is_enabled(info->chg1_dev, &info->bbc_charge_enable);
