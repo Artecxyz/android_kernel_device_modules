@@ -514,7 +514,7 @@ static int mt6899_mt6368_vow_startup(struct snd_pcm_substream *substream)
 	/* ASoC will call pm_runtime_get, but vow don't need */
 	for_each_rtd_components(rtd, i, component) {
 		ret = pm_runtime_put_autosuspend(component->dev);
-		if (ret < 0)
+		if (ret < 0 && ret != -EACCES)
 			dev_info(afe->dev, "%s(), pm_runtime_put_autosuspend error", __func__);
 	}
 
@@ -536,7 +536,7 @@ static void mt6899_mt6368_vow_shutdown(struct snd_pcm_substream *substream)
 	/* restore to fool ASoC */
 	for_each_rtd_components(rtd, i, component) {
 		ret = pm_runtime_get_sync(component->dev);
-		if (ret < 0)
+		if (ret < 0 && ret != -EACCES)
 			dev_info(afe->dev, "%s(), pm_runtime_get_sync error", __func__);
 	}
 }
