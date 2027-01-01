@@ -276,7 +276,7 @@ static int mt6899_mt6368_mtkaif_calibration(struct snd_soc_pcm_runtime *rtd)
 
 	afe_priv->codec_component = codec_component;
 	ret = pm_runtime_get_sync(afe->dev);
-	if (!ret)
+	if (ret < 0)
 		dev_info(afe->dev, "%s(), pm_runtime_get_sync error", __func__);
 
 	miso0_need_calib = mt6899_afe_gpio_is_prepared(MT6899_AFE_GPIO_DAT_MISO0_ON);
@@ -420,7 +420,7 @@ static int mt6899_mt6368_mtkaif_calibration(struct snd_soc_pcm_runtime *rtd)
 	regmap_update_bits(afe_priv->topckgen, CKSYS_AUD_TOP_CFG, 0x1, 0x0);
 
 	ret = pm_runtime_put(afe->dev);
-	if (!ret)
+	if (ret < 0)
 		dev_info(afe->dev, "%s(), pm_runtime_put error", __func__);
 	dev_info(afe->dev, "%s(), mtkaif_chosen_phase[0/1/2]:%d/%d/%d, miso_need_calib[%d/%d/%d]\n",
 		 __func__,
@@ -514,7 +514,7 @@ static int mt6899_mt6368_vow_startup(struct snd_pcm_substream *substream)
 	/* ASoC will call pm_runtime_get, but vow don't need */
 	for_each_rtd_components(rtd, i, component) {
 		ret = pm_runtime_put_autosuspend(component->dev);
-		if (!ret)
+		if (ret < 0)
 			dev_info(afe->dev, "%s(), pm_runtime_put_autosuspend error", __func__);
 	}
 
@@ -536,7 +536,7 @@ static void mt6899_mt6368_vow_shutdown(struct snd_pcm_substream *substream)
 	/* restore to fool ASoC */
 	for_each_rtd_components(rtd, i, component) {
 		ret = pm_runtime_get_sync(component->dev);
-		if (!ret)
+		if (ret < 0)
 			dev_info(afe->dev, "%s(), pm_runtime_get_sync error", __func__);
 	}
 }
