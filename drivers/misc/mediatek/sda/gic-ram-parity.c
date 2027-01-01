@@ -311,7 +311,7 @@ static int gic_ram_parity_probe(struct platform_device *pdev)
 		gic_ram_parity.record[i].irq = irq;
 
 		ret = devm_request_irq(&pdev->dev, irq, gic_ram_parity_isr,
-				IRQF_TRIGGER_NONE | IRQF_ONESHOT,
+				IRQF_TRIGGER_NONE,
 				"gic_ram_parity", NULL);
 		if (ret) {
 			dev_err(&pdev->dev,
